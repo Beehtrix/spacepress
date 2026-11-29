@@ -103,6 +103,7 @@ if ( 200 !== $managedHead[0] || '' !== $managedHead[2] || ( $managedHead[1]['con
 echo json_encode(
 	array(
 		'base'           => $base,
+		'appHash'        => (string) $manifest['app'],
 		'scripts'        => $looseScripts,
 		'managedScripts' => $managedScripts,
 		'plain'          => metadataScripts( (string) file_get_contents( "$base/plain/" ) ),

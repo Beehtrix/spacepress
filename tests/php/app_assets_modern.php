@@ -89,6 +89,31 @@ foreach ( $xpath->query( '//script[@id="wp-script-module-data-@wordpress/interac
 }
 $interactivity = json_decode( $configScript, true );
 
+$scripts = array();
+foreach ( $xpath->query( '//script[starts-with(@id, "spacepress-app-script-") and @type="module"]' ) as $sc ) {
+	$src       = (string) $sc->getAttribute( 'src' );
+	$r         = fetchUrl( $src );
+	$scripts[] = array(
+		'src'    => $src,
+		'status' => $r['status'],
+		'type'   => $r['type'],
+		'body'   => $r['body'],
+	);
+}
+
+$meta_icons = array();
+foreach ( $xpath->query( '//link[@rel="icon"]' ) as $ic ) {
+	$href         = (string) $ic->getAttribute( 'href' );
+	$meta_icons[] = array(
+		'href'   => $href,
+		'status' => fetchUrl( $href )['status'],
+	);
+}
+$og_image = '';
+foreach ( $xpath->query( '//meta[@property="og:image"]' ) as $og ) {
+	$og_image = (string) $og->getAttribute( 'content' );
+}
+
 echo json_encode(
 	array(
 		'status'             => $page['status'],
@@ -100,6 +125,10 @@ echo json_encode(
 		'cssUrlStatus'       => '' !== $cssUrlHref ? fetchUrl( $cssUrlHref )['status'] : 0,
 		'cssUrlFile'         => basename( (string) parse_url( $cssUrlHref, PHP_URL_PATH ) ),
 		'clientConfigAssets' => $interactivity['config']['modernassets/Badge']['assets'] ?? null,
+		'scripts'            => $scripts,
+		'metaIcons'          => $meta_icons,
+		'ogImage'            => $og_image,
+		'ogImageStatus'      => '' !== $og_image ? fetchUrl( $og_image )['status'] : 0,
 	),
 	JSON_UNESCAPED_SLASHES
 ), "\n";

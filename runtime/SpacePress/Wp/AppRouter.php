@@ -1316,7 +1316,7 @@ final class AppRouter {
 				$fn   = '\\SpacePressApp\\' . $meta['fn'];
 				$meta = Seam::toPhp( $fn( $props ) );
 			}
-			$metadata[] = is_array( $meta ) ? $meta : array();
+			$metadata[] = is_array( $meta ) ? self::resolve_metadata_assets( $meta ) : array();
 		}
 		$fn   = '\\SpacePressApp\\' . $page['component'];
 		$html = Html::component( $fn( ... ), $props );
@@ -1410,30 +1410,55 @@ final class AppRouter {
 	}
 
 	/**
+	 * Resolve compiled static metadata asset references (`['$spAsset' => '<file>']`) to their
+	 * runtime `wp-content/` URLs via {@see \SpacePress\Assets::url()}.
+	 *
+	 * @param array<string, mixed> $meta
+	 * @return array<string, mixed>
+	 */
+	private static function resolve_metadata_assets( array $meta ): array {
+		if ( is_array( $meta['openGraph'] ?? null ) && is_array( $meta['openGraph']['image'] ?? null )
+			&& is_string( $meta['openGraph']['image']['$spAsset'] ?? null ) ) {
+			$meta['openGraph']['image'] = \SpacePress\Assets::url( $meta['openGraph']['image']['$spAsset'] );
+		}
+		if ( is_array( $meta['links'] ?? null ) ) {
+			foreach ( $meta['links'] as $i => $link ) {
+				if ( is_array( $link ) && is_array( $link['href'] ?? null ) && is_string( $link['href']['$spAsset'] ?? null ) ) {
+					$meta['links'][ $i ]['href'] = \SpacePress\Assets::url( $link['href']['$spAsset'] );
+				}
+			}
+		}
+		if ( is_array( $meta['scripts'] ?? null ) ) {
+			foreach ( $meta['scripts'] as $i => $src ) {
+				if ( is_array( $src ) && is_string( $src['$spAsset'] ?? null ) ) {
+					$meta['scripts'][ $i ] = \SpacePress\Assets::url( $src['$spAsset'] );
+				}
+			}
+		}
+		return $meta;
+	}
+
+	/**
 	 * `metadata.scripts`: script modules the page loads, through WordPress's script-module API so
-	 * plugins that manage scripts see them. A path is on this site (a file in `public/`); the
-	 * compiler accepts only such paths and https:// URLs, and a function's result is checked here.
+	 * plugins that manage scripts see them. Accepts imported app asset URLs (`wp-content/...`),
+	 * site-relative paths (files in `public/` resolve directly to `wp-content/.../public/...` with
+	 * `?spv=<hash>`), and `https://` URLs.
 	 *
 	 * @param array<string, mixed> $head
 	 */
 	private function scripts( array $head ): void {
 		foreach ( is_array( $head['scripts'] ?? null ) ? $head['scripts'] : array() as $src ) {
-			if ( ! is_string( $src ) || ! ( ( str_starts_with( $src, '/' ) && ! str_starts_with( $src, '//' ) ) || str_starts_with( $src, 'https://' ) ) ) {
+			if ( ! is_string( $src ) || ! ( ( str_starts_with( $src, '/' ) && ! str_starts_with( $src, '//' ) )
+				|| str_starts_with( $src, 'https://' )
+				|| \SpacePress\Assets::is_plugin_url( $src ) ) ) {
 				continue;
 			}
 			$handle = 'spacepress-app-script-' . substr( md5( $src ), 0, 12 );
-			if ( str_starts_with( $src, '/' ) ) {
-				$path    = wp_parse_url( $src, PHP_URL_PATH );
-				$version = is_string( $path ) ? PublicFiles::scriptVersion( $this->plugin, rawurldecode( ltrim( $path, '/' ) ) ) : null;
-				if ( null !== $version ) {
-					// Keep the author's query and place the version before any fragment.
-					$parts     = explode( '#', $src, 2 );
-					$parts[0] .= ( str_contains( $parts[0], '?' ) ? '&' : '?' ) . 'spv=' . $version;
-					$src       = implode( '#', $parts );
-				}
-			}
+			$url    = str_starts_with( $src, '/' )
+				? ( PublicFiles::script_url( $this->plugin, $src ) ?? self::absolute( $src ) )
+				: $src;
 			$client = Plugin::instance()?->schema->commerce() !== null && \SpacePress\Islands::registerClient();
-			wp_register_script_module( $handle, self::absolute( $src ), $client ? array( \SpacePress\Islands::CLIENT ) : array(), null );
+			wp_register_script_module( $handle, $url, $client ? array( \SpacePress\Islands::CLIENT ) : array(), null );
 			wp_enqueue_script_module( $handle );
 			if ( $client ) {
 				\SpacePress\Islands::useClient();
@@ -1444,6 +1469,21 @@ final class AppRouter {
 	/** A path on this site (`/og/a.png`) as an absolute URL; anything else as it is. */
 	private static function absolute( string $url ): string {
 		return str_starts_with( $url, '/' ) && ! str_starts_with( $url, '//' ) ? home_url( $url ) : $url;
+	}
+
+	/** A `public/` file path as its direct `wp-content/` URL, falling back to {@see absolute()}. */
+	private static function public_asset_url( string $url ): string {
+		if ( str_starts_with( $url, '/' ) && ! str_starts_with( $url, '//' ) ) {
+			$plugin = self::$instance?->plugin ?? Plugin::instance();
+			if ( null !== $plugin ) {
+				$resolved = PublicFiles::url( $plugin, $url );
+				if ( null !== $resolved ) {
+					return $resolved;
+				}
+			}
+			return home_url( $url );
+		}
+		return $url;
 	}
 
 	/**
@@ -1475,7 +1515,7 @@ final class AppRouter {
 				'og:description' => $graph['description'] ?? $head['description'] ?? null,
 				'og:type'        => $graph['type'] ?? 'website',
 				'og:url'         => is_string( $head['canonical'] ?? null ) && '' !== $head['canonical'] ? self::absolute( self::href( $head['canonical'] ) ) : null,
-				'og:image'       => is_string( $graph['image'] ?? null ) && '' !== $graph['image'] ? self::absolute( $graph['image'] ) : null,
+				'og:image'       => is_string( $graph['image'] ?? null ) && '' !== $graph['image'] ? self::public_asset_url( $graph['image'] ) : null,
 			);
 			foreach ( $tags as $property => $content ) {
 				if ( is_string( $content ) && '' !== $content ) {
@@ -1493,7 +1533,7 @@ final class AppRouter {
 				continue;
 			}
 			$type = is_string( $link['type'] ?? null ) && '' !== $link['type'] ? ' type="' . esc_attr( $link['type'] ) . '"' : '';
-			$out .= '<link rel="' . esc_attr( $link['rel'] ) . '" href="' . esc_url( self::absolute( $link['href'] ) ) . '"' . $type . ">\n";
+			$out .= '<link rel="' . esc_attr( $link['rel'] ) . '" href="' . esc_url( self::public_asset_url( $link['href'] ) ) . '"' . $type . ">\n";
 		}
 		return $out;
 	}

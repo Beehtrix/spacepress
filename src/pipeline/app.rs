@@ -671,12 +671,15 @@ const HELP: &str = "metadata takes title, description, canonical, robots: { inde
 const OPEN_GRAPH: &[&str] = &["title", "description", "image", "type"];
 const OPEN_GRAPH_SHAPE: &str = "{ title?, description?, image?, type? }, each a string";
 const LINK_SHAPE: &str = "a list of { rel: string, href: string, type?: string }";
-const SCRIPTS_SHAPE: &str =
-    "a list of script module URLs: paths on this site (`/playground.js`, a file in public/) or https:// URLs";
+const SCRIPTS_SHAPE: &str = "a list of script module URLs: imported self-contained `.js?url` / `.mjs?url` assets, paths on this site (`/playground.js`, a file in public/) or https:// URLs";
 
 /** A script a page loads: a path on this site, or an https:// URL. */
 fn script_src(src: &str) -> bool {
     (src.starts_with('/') && !src.starts_with("//")) || src.starts_with("https://")
+}
+
+fn asset_ref(file: &str) -> serde_json::Value {
+    serde_json::json!({ "$spAsset": file })
 }
 
 fn metadata_literal(v: &Value, span: Span) -> Result<serde_json::Value, Diag> {
@@ -684,13 +687,16 @@ fn metadata_literal(v: &Value, span: Span) -> Result<serde_json::Value, Diag> {
     let mut out = serde_json::Map::new();
     for (k, v) in o.borrow().iter() {
         let bad = |what: &str| Diag::new(span, format!("`metadata.{k}` must be {what}")).help(HELP);
-        let strings = |o: &crate::value::Obj, keys: &[&str], required: &[&str], what: &str| {
+        let strings = |o: &crate::value::Obj, keys: &[&str], required: &[&str], asset_keys: &[&str], what: &str| {
             let mut out = serde_json::Map::new();
             for (ok, ov) in o.borrow().iter() {
                 match ov {
                     Value::Undef => {}
                     Value::Str(s) if keys.contains(&ok.as_str()) => {
                         out.insert(ok.clone(), serde_json::Value::String(s.to_string()));
+                    }
+                    Value::Asset(file) if asset_keys.contains(&ok.as_str()) => {
+                        out.insert(ok.clone(), asset_ref(file));
                     }
                     _ => return Err(bad(what)),
                 }
@@ -728,14 +734,16 @@ fn metadata_literal(v: &Value, span: Span) -> Result<serde_json::Value, Diag> {
                 }
                 serde_json::Value::Object(robots)
             }
-            ("openGraph", Value::Object(g)) => strings(g, OPEN_GRAPH, &[], OPEN_GRAPH_SHAPE)?,
-            ("twitter", Value::Object(t)) => strings(t, &["card"], &["card"], "{ card: string }")?,
+            ("openGraph", Value::Object(g)) => strings(g, OPEN_GRAPH, &[], &["image"], OPEN_GRAPH_SHAPE)?,
+            ("twitter", Value::Object(t)) => strings(t, &["card"], &["card"], &[], "{ card: string }")?,
             ("links", Value::Array(items)) => serde_json::Value::Array(
                 items
                     .borrow()
                     .iter()
                     .map(|item| match item {
-                        Value::Object(l) => strings(l, &["rel", "href", "type"], &["rel", "href"], LINK_SHAPE),
+                        Value::Object(l) => {
+                            strings(l, &["rel", "href", "type"], &["rel", "href"], &["href"], LINK_SHAPE)
+                        }
                         _ => Err(bad(LINK_SHAPE)),
                     })
                     .collect::<Result<_, _>>()?,
@@ -746,6 +754,7 @@ fn metadata_literal(v: &Value, span: Span) -> Result<serde_json::Value, Diag> {
                     .iter()
                     .map(|item| match item {
                         Value::Str(src) if script_src(src) => Ok(serde_json::Value::String(src.to_string())),
+                        Value::Asset(file) if crate::assets::is_javascript(file) => Ok(asset_ref(file)),
                         _ => Err(bad(SCRIPTS_SHAPE)),
                     })
                     .collect::<Result<_, _>>()?,

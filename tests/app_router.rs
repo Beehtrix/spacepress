@@ -4648,6 +4648,7 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
     }
     std::fs::write(project.join("sp/app/large.css"), &big_css).unwrap();
     std::fs::write(project.join("sp/app/standalone.css"), ".only-url { color: #aabbcc; }\n").unwrap();
+    std::fs::write(project.join("sp/app/client.js"), "export const hydrated = true;\n").unwrap();
     std::fs::write(
         project.join("sp/components/icon.svg"),
         "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 16 16\"><rect width=\"16\" height=\"16\"/></svg>",
@@ -4660,7 +4661,7 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
     .unwrap();
     std::fs::write(
         project.join("sp/app/page.tsx"),
-        "import { Image } from \"spacepress/app\";\nimport \"./small.css\";\nimport \"./large.css\";\nimport heroUrl from \"./hero.png\";\nimport heroMeta from \"./hero.png?meta\";\nimport heroInline from \"./hero.png?inline\";\nimport rawNote from \"./note.txt?raw\";\nimport standaloneCssUrl from \"./standalone.css?url\";\nimport { Badge } from \"../components/Badge\";\nexport default function Home() {\n  return (\n    <main data-raw={rawNote} data-css-url={standaloneCssUrl}>\n      <Image className=\"priority-img\" src={heroMeta} alt=\"Hero\" priority />\n      <Image className=\"lazy-img\" src={heroUrl} alt=\"Lazy\" />\n      <img className=\"plain-img\" src={heroUrl} alt=\"Plain\" />\n      <img className=\"inline-img\" src={heroInline} alt=\"Inline\" />\n      <Badge />\n    </main>\n  );\n}\n",
+        "import { Image } from \"spacepress/app\";\nimport \"./small.css\";\nimport \"./large.css\";\nimport heroUrl from \"./hero.png\";\nimport heroMeta from \"./hero.png?meta\";\nimport heroInline from \"./hero.png?inline\";\nimport rawNote from \"./note.txt?raw\";\nimport standaloneCssUrl from \"./standalone.css?url\";\nimport clientScriptUrl from \"./client.js?url\";\nimport iconUrl from \"../components/icon.svg\";\nimport { Badge } from \"../components/Badge\";\nexport const metadata = {\n  openGraph: { image: heroUrl },\n  links: [{ rel: \"icon\", href: iconUrl, type: \"image/svg+xml\" }],\n  scripts: [clientScriptUrl],\n};\nexport default function Home() {\n  return (\n    <main data-raw={rawNote} data-css-url={standaloneCssUrl}>\n      <Image className=\"priority-img\" src={heroMeta} alt=\"Hero\" priority />\n      <Image className=\"lazy-img\" src={heroUrl} alt=\"Lazy\" />\n      <img className=\"plain-img\" src={heroUrl} alt=\"Plain\" />\n      <img className=\"inline-img\" src={heroInline} alt=\"Inline\" />\n      <Badge />\n    </main>\n  );\n}\n",
     )
     .unwrap();
 
@@ -4748,6 +4749,36 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
         client_icon.contains("/wp-content/plugins/spacepress-app-modernassets/sp/app/assets/icon-"),
         "{client_icon}"
     );
+    // Static metadata asset imports (.js?url in scripts, icon in links, hero in openGraph.image) resolve to wp-content/.
+    let scripts = seen["scripts"].as_array().unwrap();
+    assert_eq!(scripts.len(), 1, "{seen}");
+    assert!(
+        scripts[0]["src"]
+            .as_str()
+            .unwrap()
+            .contains("/wp-content/plugins/spacepress-app-modernassets/sp/app/assets/client-"),
+        "{seen}"
+    );
+    assert_eq!(scripts[0]["status"], 200);
+    assert!(scripts[0]["type"].as_str().unwrap().contains("javascript"), "{seen}");
+    assert_eq!(scripts[0]["body"], "export const hydrated = true;\n");
+    let meta_icons = seen["metaIcons"].as_array().unwrap();
+    assert!(
+        meta_icons.iter().any(|ic| ic["href"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("/wp-content/plugins/spacepress-app-modernassets/sp/app/assets/icon-")
+            && ic["status"] == 200),
+        "{seen}"
+    );
+    assert!(
+        seen["ogImage"]
+            .as_str()
+            .unwrap()
+            .contains("/wp-content/plugins/spacepress-app-modernassets/sp/app/assets/hero-"),
+        "{seen}"
+    );
+    assert_eq!(seen["ogImageStatus"], 200);
 }
 
 /// `spacepress doctor --site <url> --links` on a served SpacePress site: every link and `#anchor` the docs
@@ -7671,17 +7702,26 @@ export default function Page() { return <p>With scripts</p>; }"#,
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let seen: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         let base = seen["base"].as_str().unwrap();
+        let app_hash = seen["appHash"].as_str().unwrap();
         use sha2::Digest;
         let version: String = sha2::Sha256::digest(body)[..6]
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        let expected = serde_json::json!([
-            format!("{base}/scripts/module%20name.mjs?mode=one&mode=two&spv={version}#ready"),
+        let expected_loose = serde_json::json!([
+            format!(
+                "{base}/wp-content/plugins/spacepress-app-publicmodules/public/scripts/module%20name.mjs?mode=one&mode=two&spv={version}#ready"
+            ),
             "https://cdn.example/remote.js?mode=one#ready",
         ]);
-        assert_eq!(seen["scripts"], expected);
-        assert_eq!(seen["managedScripts"], expected);
+        let expected_managed = serde_json::json!([
+            format!(
+                "{base}/wp-content/spacepress-assets/app/{app_hash}/plugins/spacepress-app-publicmodules/public/scripts/module%20name.mjs?mode=one&mode=two&spv={version}#ready"
+            ),
+            "https://cdn.example/remote.js?mode=one#ready",
+        ]);
+        assert_eq!(seen["scripts"], expected_loose);
+        assert_eq!(seen["managedScripts"], expected_managed);
         assert_eq!(seen["plain"], serde_json::json!([]));
         assert_eq!(seen["body"], body);
         version
@@ -7792,4 +7832,141 @@ fn fixed_script_modules_carry_a_build_version() {
     let version = std::fs::read_to_string(plugins.join("spacepress-app-clients/sp/app/client-version.php")).unwrap();
     assert!(version.contains(&format!("return '{client_hash}';")), "{version}");
     let _ = std::fs::remove_dir_all(project);
+}
+
+/// Generated frontend asset directories in `public/` (`spacepress-assets/`, `spacepress-styles/`,
+/// `typedpress-styles/`) are never symlinked into the document root, stale links left by an older
+/// runtime are cleaned up on a runtime-only upgrade via the symlink policy fingerprint, and cached
+/// HTML or saved links requesting those older root URLs still receive HTTP 200 through
+/// `PublicFiles::serve_fallback()` (tests/php/public_generated_fallback.php).
+#[test]
+fn generated_public_asset_dirs_skip_symlinks_and_fallback_cleanly() {
+    let project = tempfile::tempdir().unwrap();
+    let project = project.path();
+    std::fs::create_dir_all(project.join("sp/app/[...slug]")).unwrap();
+    std::fs::create_dir_all(project.join("public/spacepress-styles/assets")).unwrap();
+    std::fs::create_dir_all(project.join("public/spacepress-assets")).unwrap();
+    std::fs::create_dir_all(project.join("public/typedpress-styles/assets")).unwrap();
+    std::fs::write(
+        project.join("spacepress.config.ts"),
+        r#"import { defineConfig } from "spacepress";
+export default defineConfig({ name: "legacyassets", admin: false });"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("sp/app/page.tsx"),
+        "export default function Home() { return <h1>Home</h1>; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("sp/app/[...slug]/page.tsx"),
+        "export default function CatchAll() { return <p>catch-all</p>; }\n",
+    )
+    .unwrap();
+    let style_body = "body{color:rebeccapurple}\n";
+    let asset_body = "export const legacy = true;\n";
+    let typed_style_body = "main{margin:0}\n";
+    std::fs::write(
+        project.join("public/logo.svg"),
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"/>\n",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("public/spacepress-styles/assets/app-abc123.css"),
+        style_body,
+    )
+    .unwrap();
+    std::fs::write(project.join("public/spacepress-assets/chunk-def456.js"), asset_body).unwrap();
+    std::fs::write(
+        project.join("public/typedpress-styles/assets/theme-7890ab.css"),
+        typed_style_body,
+    )
+    .unwrap();
+
+    build(project);
+    let out = Command::new("php")
+        .args(["-d", "memory_limit=512M"])
+        .arg(root().join("tests/php/public_generated_fallback.php"))
+        .arg(project.join("sp/dist/wp-content"))
+        .env("SP_WP_THEMES", "1")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let seen: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        seen["initial"],
+        serde_json::json!({
+            "logoSymlinked": true,
+            "stylesSymlinked": false,
+            "assetsSymlinked": false,
+            "typedStylesSymlinked": false,
+            "stylesDirExists": false,
+            "assetsDirExists": false,
+            "typedStylesDirExists": false,
+            "policyPresent": true,
+            "recordedLinks": ["logo.svg"],
+        })
+    );
+    assert_eq!(
+        seen["plantedBeforeUpgrade"],
+        serde_json::json!({
+            "stylesSymlinked": true,
+            "assetsSymlinked": true,
+            "typedStylesSymlinked": true,
+        })
+    );
+    assert_eq!(
+        seen["afterRuntimeUpgrade"],
+        serde_json::json!({
+            "homeStatus": 200,
+            "stylesRemoved": true,
+            "assetsRemoved": true,
+            "typedStylesRemoved": true,
+            "stylesDirRemoved": true,
+            "assetsDirRemoved": true,
+            "typedStylesDirRemoved": true,
+            "logoStillSymlinked": true,
+            "policyRestored": true,
+            "recordedLinks": ["logo.svg"],
+        })
+    );
+    assert_eq!(
+        seen["fallback"],
+        serde_json::json!({
+            "style": {
+                "status": 200,
+                "type": "text/css; charset=utf-8",
+                "body": style_body,
+                "cache": "public, max-age=300",
+                "nosniff": "nosniff",
+                "cors": "*",
+                "hasEtag": true,
+            },
+            "asset": {
+                "status": 200,
+                "type": "text/javascript; charset=utf-8",
+                "body": asset_body,
+                "nosniff": "nosniff",
+            },
+            "typedStyle": {
+                "status": 200,
+                "type": "text/css; charset=utf-8",
+                "body": typed_style_body,
+                "nosniff": "nosniff",
+            },
+            "head": {
+                "status": 200,
+                "body": "",
+                "length": style_body.len().to_string(),
+            },
+            "notModified": 304,
+            "missingIsCss": false,
+            "missingBody": true,
+        })
+    );
 }

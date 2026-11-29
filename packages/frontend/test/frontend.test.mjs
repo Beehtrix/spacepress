@@ -205,6 +205,8 @@ test('serves frontend assets only on the route that uses them', { skip: !process
     html.match(/(?:href)=["']([^"']+\/spacepress-styles\/[^"']+\.css(?:\?[^"']*)?)["']/)?.[1],
   ];
   assert.ok(script && style, 'The route head must link its generated module and stylesheet');
+  assert.match(script, /\/wp-content\/plugins\/spacepress-app-frontend-test\/public\/spacepress-assets\//);
+  assert.match(style, /\/wp-content\/plugins\/spacepress-app-frontend-test\/public\/spacepress-styles\//);
   assert.equal(html.split(style).length - 1, 1, 'The native stylesheet must be enqueued once');
   const browserStyles = [...html.matchAll(/<link rel="stylesheet" href="([^"]+\/spacepress-assets\/[^"]+\.css)"(?: type="([^"]+)")?>/g)];
   assert.deepEqual(browserStyles.map(([, , type]) => type), ['text/css', 'text/x-test-css']);
