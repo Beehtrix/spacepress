@@ -30,15 +30,16 @@ interface Group {
   active: number;
 }
 
-interface Waiter {
+interface Batch {
   readonly kind: Kind;
-  /** Start this waiter as a member of `group`, whose `active` count already includes it. */
-  start(group: Group): void;
+  /** Each callback starts a member already counted in the group's active total. */
+  readonly starts: ((group: Group) => void)[];
 }
 
 const context = new AsyncLocalStorage<object>();
 let current: Group | null = null;
-const waiting: Waiter[] = [];
+// Same-kind arrivals join current immediately, so only the other kind can wait.
+let waiting: Batch | null = null;
 
 export function exclusive<T>(kind: Kind, work: () => Promise<T>): Promise<T> {
   if (current !== null && current.kind !== kind && context.getStore() === current.token) {
@@ -47,7 +48,8 @@ export function exclusive<T>(kind: Kind, work: () => Promise<T>): Promise<T> {
   if (current === null) current = { kind, token: {}, active: 0 };
   if (current.kind === kind) return join(current, work);
   return new Promise<T>((resolve, reject) => {
-    waiting.push({ kind, start: (group) => run(group, work).then(resolve, reject) });
+    const batch = (waiting ??= { kind, starts: [] });
+    batch.starts.push((group) => run(group, work).then(resolve, reject));
   });
 }
 
@@ -72,18 +74,15 @@ async function run<T>(group: Group, work: () => Promise<T>): Promise<T> {
 
 /** The active group has emptied: start the next group, every waiter of its kind at once. */
 function release(): void {
-  current = null;
-  const first = waiting.shift();
-  if (first === undefined) return;
-  const group: Group = { kind: first.kind, token: {}, active: 0 };
-  current = group;
-  const batch = [first];
-  for (let index = 0; index < waiting.length; ) {
-    if (waiting[index]!.kind === group.kind) batch.push(...waiting.splice(index, 1));
-    else index += 1;
+  const batch = waiting;
+  waiting = null;
+  if (batch === null) {
+    current = null;
+    return;
   }
   // Every member is counted before any starts: a member that throws synchronously cannot empty
   // the group, and hand the lock on, while the rest of the batch is still being started.
-  group.active = batch.length;
-  for (const waiter of batch) waiter.start(group);
+  const group: Group = { kind: batch.kind, token: {}, active: batch.starts.length };
+  current = group;
+  for (const start of batch.starts) start(group);
 }
