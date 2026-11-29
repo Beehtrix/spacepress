@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useRef } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { trash } from '@wordpress/icons';
 import { DeleteUserModalContent } from '../../user/components/delete-user-modal';
-import { isStoreOwner } from '../../user/utils';
+import type { ExtendedUser } from '../../user/types';
+import { isSpaceMember, isStoreOwner } from '../../user/utils';
 
 const DeleteUsersModalWrapper = ( {
 	items,
@@ -84,6 +85,7 @@ export const useDeleteUserAction = (): Action< User > | null => {
 				return (
 					item.id !== currentUser.id &&
 					! isStoreOwner( item ) &&
+					! isSpaceMember( item as ExtendedUser ) &&
 					Boolean( canCreateUsers )
 				);
 			},

@@ -1,0 +1,30 @@
+.core-user-account {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.core-user-account__badge {
+	border-radius: 2px;
+	padding: 2px 6px;
+	font-size: 11px;
+	line-height: 16px;
+	white-space: nowrap;
+	color: var( --wpds-color-foreground-content-neutral );
+	background: var( --wpds-color-background-surface-neutral-weak );
+
+	&.is-managed {
+		color: var( --wpds-color-foreground-content-neutral );
+		background: var( --wpds-color-background-surface-neutral-strong );
+	}
+
+	&.is-suspended {
+		color: var( --wpds-color-foreground-content-error );
+		background: var( --wpds-color-background-surface-error-weak );
+	}
+}
+
+.core-user-account__notice {
+	margin: 8px 0 0;
+	color: var( --wpds-color-foreground-content-neutral-weak );
+}

@@ -217,6 +217,12 @@ jest.mock( '../../user/utils', () => ( {
 	isStoreOwner: () => false,
 	getUserDisplayName: () => 'Teammate',
 	isInInviteMode: () => false,
+	isSpaceMember: () => false,
+	isSuspended: () => false,
+} ) );
+
+jest.mock( '../../user-list/actions/account', () => ( {
+	runAccountAction: jest.fn( () => Promise.resolve() ),
 } ) );
 
 jest.mock( '../../user/components/delete-user-modal', () => ( {

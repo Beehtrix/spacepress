@@ -128,6 +128,10 @@ jest.mock( '../actions/update-role', () => ( {
 	} ),
 } ) );
 
+jest.mock( '../actions/account', () => ( {
+	useAccountActions: () => [],
+} ) );
+
 jest.mock( '../role-tabs', () => ( {
 	RoleTabs: ( { onChange }: { onChange: ( role: string ) => void } ) => (
 		<button onClick={ () => onChange( 'shop_manager' ) }>Switch tab</button>

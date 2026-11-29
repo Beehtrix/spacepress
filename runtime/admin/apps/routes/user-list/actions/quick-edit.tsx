@@ -5,6 +5,8 @@ import { useMemo } from '@wordpress/element';
 import { __ } from '@wordpress/i18n';
 import { pencil } from '@wordpress/icons';
 import type { User } from '@wordpress/core-data';
+import type { ExtendedUser } from '../../user/types';
+import { isSpaceMember } from '../../user/utils';
 
 /**
  * Custom hook for the quick-edit user action used in the Users list view.
@@ -31,8 +33,9 @@ export const useQuickEditAction = (): Action< User > | null => {
 			isPrimary: true,
 			icon: pencil,
 			supportsBulk: true,
-			isEligible( _user: User ) {
-				return true;
+			// The quick form edits email and role, which a Space member's host owns.
+			isEligible( user: User ) {
+				return ! isSpaceMember( user as ExtendedUser );
 			},
 			callback( items: User[] ) {
 				navigate( {

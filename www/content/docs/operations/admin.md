@@ -46,3 +46,34 @@ The server enforces these restrictions on sync endpoints and stored documents. T
 A schema change starts a new sync history and hides the previous documents, which remain stored. Reload open editors after changing the schema. The classic editor retains ordinary edit locks for its Secure Custom Fields meta boxes, so a classic editing session can block a collaborative save. External API and MCP writes do not automatically appear in open collaborative editors.
 
 To test collaboration on a disposable local WordPress site, run `tests/wp/coediting/run.sh`. Run `tests/php/run.sh coediting` to test the server access checks.
+
+## Users
+
+`/wp-admin/new/users` lists every account on the site's `wp_users` table. Once the host has added a Space member, two tabs split the list:
+
+- **App users** (`/wp-admin/new/users/list/app`): the app's own accounts, whatever way they signed in (password, email code, passkey, an OpenID provider, Sign in with Spacefast). Administrators edit them, change their role, send a password reset, and with SpacePress Identity suspend, unsuspend and sign them out everywhere.
+- **Space members** (`/wp-admin/new/users/list/members`): the rows a host keeps for the people of its Space, marked with the `_spacefast_principal_kind` user meta. They show their name and avatar, a "Managed by Spacefast" badge, their Space role, and a link to where the host manages them. Their email, password, role and existence are the host's: the admin refuses to change or delete them locally.
+
+A member and an app user with the same email address stay two accounts. Nothing merges them.
+
+Sign-in providers come from the app's variables: `SP_IDENTITY_GOOGLE_CLIENT_ID` and `SP_IDENTITY_GOOGLE_CLIENT_SECRET` for Google, and `SP_IDENTITY_OIDC_ISSUER`, `SP_IDENTITY_OIDC_CLIENT_ID`, `SP_IDENTITY_OIDC_CLIENT_SECRET` and `SP_IDENTITY_OIDC_NAME` for another OpenID Connect provider with discovery and a UserInfo endpoint. Identity & Auth → Authentication shows each provider's redirect URI on the site's own domain, to register with the provider.
+
+## Embedding the admin
+
+Any admin route renders without its sidebar for a page that frames it:
+
+```
+https://<site>/wp-admin/new/users?embed=1&theme=dark
+```
+
+`theme` is `light` or `dark`. The admin keeps both parameters on every URL it navigates to. The framing page changes the theme by posting to the frame:
+
+```js
+frame.contentWindow.postMessage({ type: "spacepress:theme", theme: "light" }, "https://<site>");
+```
+
+The admin reads messages only from the window that frames it. It posts `{ type: "spacepress:ready", route }` to its parent once it listens, and `{ type: "spacepress:route", route }` after each navigation.
+
+The admin page sends `Content-Security-Policy: frame-ancestors 'self'` and never `X-Frame-Options`. Add the framing page's origin with the `sp_admin_frame_ancestors` filter. On a build a host mounts, the default list is empty and the host's own policy applies.
+
+Embed from a page on the same site as the admin (for example `my.example.com` framing `space.example.com`). WordPress's sign-in cookies are `SameSite=Lax`, so a frame from another site is never signed in, and its sign-in screen sends `X-Frame-Options: SAMEORIGIN`.

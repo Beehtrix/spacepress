@@ -49,6 +49,8 @@ export type RestAPIQueryParams = {
 	name_search_not?: string;
 	registered_after?: string;
 	registered_before?: string;
+	/** `app` or `member` (lib/users.php). */
+	account_type?: string;
 };
 
 export function viewToQuery( view: View ): RestAPIQueryParams {
@@ -81,6 +83,12 @@ export function viewToQuery( view: View ): RestAPIQueryParams {
 		result.roles = Array.isArray( roleFilter.value )
 			? roleFilter.value.join( ',' )
 			: String( roleFilter.value );
+	}
+
+	// App users or Space members: the Users screen's first split.
+	const accountFilter = getFilter( view, 'account' );
+	if ( accountFilter?.value === 'app' || accountFilter?.value === 'member' ) {
+		result.account_type = accountFilter.value;
 	}
 
 	const emailFilter = getFilter( view, 'email_badge' );

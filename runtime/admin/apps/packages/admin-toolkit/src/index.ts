@@ -20,6 +20,7 @@ export {
 export {
 	default as useColorPreference,
 	setHostThemeColorSettings,
+	HOST_THEME_PRESETS,
 	type ThemeColorSettings,
 } from './hooks/use-color-preference';
 export { default as useExperiments } from './hooks/use-experiments';

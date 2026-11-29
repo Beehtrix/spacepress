@@ -515,7 +515,10 @@ function AuthenticationPanel() {
         <p>
           External providers: {data?.providers.join(", ") || "None configured"}.
           Set SP_IDENTITY_GOOGLE_CLIENT_ID and
-          SP_IDENTITY_GOOGLE_CLIENT_SECRET to enable Google.
+          SP_IDENTITY_GOOGLE_CLIENT_SECRET to enable Google, or
+          SP_IDENTITY_OIDC_ISSUER, SP_IDENTITY_OIDC_CLIENT_ID,
+          SP_IDENTITY_OIDC_CLIENT_SECRET and SP_IDENTITY_OIDC_NAME for another
+          OpenID Connect provider.
         </p>
         <p>
           Email transport: {data?.email.transport}. {data?.email.diagnostics}

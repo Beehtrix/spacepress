@@ -27,6 +27,12 @@ import { ErrorBoundary } from '../error-boundary';
 import { canvasLoader } from './canvas-loader';
 import { historyKind } from './history-kind';
 import { siteConfig } from '../../site';
+import {
+	embedQuery,
+	isEmbedded,
+	withEmbedQuery,
+	withoutEmbedQuery,
+} from '../../embed';
 
 /** Load a registered script module by its id (the import map resolves it). */
 export const loadAdminModule = ( name: string ): Promise< any > => import( /* webpackIgnore: true */ name );
@@ -329,11 +335,12 @@ const createRouteTree = ( routes: Route[] = [] ) => {
 };
 
 // Off the mount (the wp-admin redirect page) the route travels in a `p` query parameter.
+// In embed mode `embed` and `theme` stay on the page URL, outside the route.
 function createPathHistory( mountPath: string ) {
 	return createBrowserHistory( {
 		parseLocation: () => {
 			const url = new URL( window.location.href );
-			const path = url.searchParams.get( 'p' ) || '/';
+			const path = withoutEmbedQuery( url.searchParams.get( 'p' ) || '/' );
 			const pathWithPrefix =
 				path === mountPath || path.startsWith( `${ mountPath }/` )
 					? path
@@ -345,8 +352,28 @@ function createPathHistory( mountPath: string ) {
 			const path = href.startsWith( mountPath ) ? href.slice( mountPath.length ) : href;
 			const searchParams = new URLSearchParams( window.location.search );
 			searchParams.set( 'p', path || '/' );
+			for ( const [ key, value ] of embedQuery() ) {
+				searchParams.set( key, value );
+			}
 			return `${ window.location.pathname }?${ searchParams }`;
 		},
+	} );
+}
+
+// Under the mount, embed mode keeps `embed` and `theme` on every URL and out of the route.
+function createMountHistory() {
+	if ( ! isEmbedded() ) {
+		return createBrowserHistory();
+	}
+	return createBrowserHistory( {
+		parseLocation: () =>
+			parseHref(
+				withoutEmbedQuery(
+					`${ window.location.pathname }${ window.location.search }${ window.location.hash }`
+				),
+				window.history.state
+			),
+		createHref: withEmbedQuery,
 	} );
 }
 
@@ -355,7 +382,7 @@ export const getRouter = ( routes: Route[] = [] ) => {
 	const { mountPath } = siteConfig();
 	const history =
 		historyKind( window.location.pathname, mountPath ) === 'browser'
-			? createBrowserHistory()
+			? createMountHistory()
 			: createPathHistory( mountPath );
 	return createRouter( {
 		history,

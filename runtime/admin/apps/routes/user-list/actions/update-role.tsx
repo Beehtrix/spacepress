@@ -19,6 +19,8 @@ import {
 	SelectControl,
 } from '@wordpress/components';
 import { CurrentUserWarning } from '../current-user-warning';
+import type { ExtendedUser } from '../../user/types';
+import { isSpaceMember } from '../../user/utils';
 
 const UpdateUserRoleModal = ( {
 	items,
@@ -222,7 +224,12 @@ export const useUpdateUserRoleAction = (): Action< User > | null => {
 			modalFocusOnMount: 'firstContentElement',
 			RenderModal: UpdateUserRoleModal,
 			isEligible: ( item: User ) => {
-				return item.id !== currentUser.id && Boolean( canCreateUsers );
+				// A Space member's role is synced from its host.
+				return (
+					item.id !== currentUser.id &&
+					! isSpaceMember( item as ExtendedUser ) &&
+					Boolean( canCreateUsers )
+				);
 			},
 		};
 	}, [ currentUser, canCreateUsers, isEnabled ] );

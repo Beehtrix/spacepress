@@ -27,3 +27,4 @@ export type {
 import './view-transitions.scss';
 
 export { siteConfig } from './site';
+export { isEmbedded } from './embed';

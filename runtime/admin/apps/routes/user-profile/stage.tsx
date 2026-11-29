@@ -27,7 +27,10 @@ import {
 	isStoreOwner,
 	getUserDisplayName,
 	isInInviteMode,
+	isSpaceMember,
+	isSuspended,
 } from '../user/utils';
+import { runAccountAction } from '../user-list/actions/account';
 import type { ExtendedUser, UserViewConfigData } from '../user/types';
 import { DeleteUserModal } from '../user/components/delete-user-modal';
 import { ApplicationPasswordsCard } from './application-passwords';
@@ -66,6 +69,18 @@ export function UserProfileBreadcrumbs( {
 			{ showBadges && showStoreOwnerBadge && isInviteMode && (
 				<Badge>{ __( 'Store owner', 'spacepress-admin' ) }</Badge>
 			) }
+			{ showBadges && isSpaceMember( user ) && (
+				<Badge>
+					{ sprintf(
+						/* translators: %s: the host, e.g. Spacefast. */
+						__( 'Managed by %s', 'spacepress-admin' ),
+						user.sp_account?.managed_by ?? 'Spacefast'
+					) }
+				</Badge>
+			) }
+			{ showBadges && isSuspended( user ) && (
+				<Badge>{ __( 'Suspended', 'spacepress-admin' ) }</Badge>
+			) }
 		</HStack>
 	);
 }
@@ -102,7 +117,7 @@ export function UserEditContent( {
 		) as ExtendedUser | undefined;
 	}, [ userId ] );
 
-	const { editEntityRecord, saveEditedEntityRecord } =
+	const { editEntityRecord, saveEditedEntityRecord, invalidateResolution } =
 		useDispatch( coreStore );
 	const { createSuccessNotice, createErrorNotice, removeNotice } =
 		useDispatch( noticesStore );
@@ -153,9 +168,16 @@ export function UserEditContent( {
 				( isRolesField && isEditingStoreOwner );
 
 			const isInvite = isRolesField && isInviteUser( data );
+			// A Space member signs in with its host, which owns these fields.
+			const isMemberManaged =
+				isSpaceMember( data ) &&
+				[ 'email', 'username', 'password', 'roles' ].includes(
+					field.id
+				);
 			const shouldMakeReadOnly =
 				readonlyFields.includes( field.id ) ||
 				isInvite ||
+				isMemberManaged ||
 				( isRolesField && isSelfProfile && isInviteMode );
 
 			return {
@@ -247,6 +269,23 @@ export function UserEditContent( {
 	// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- unlock() returns untyped private APIs
 	const { Menu } = unlock( componentsPrivateApis );
 	const isSelfProfile = data.id === currentUser.id;
+	const isMember = isSpaceMember( data );
+	// Suspension and sign-out need SpacePress Identity, which reports a status.
+	const identityStatus = data.sp_account?.status;
+	const accountAction = ( action: Parameters< typeof runAccountAction >[ 1 ], done: string ) => {
+		runAccountAction( data.id, action )
+			.then( () => {
+				void createSuccessNotice( done, { type: 'snackbar' } );
+				void invalidateResolution( 'getEntityRecord', [ 'root', 'user', data.id ] );
+			} )
+			.catch( ( error: unknown ) => {
+				const message =
+					error && typeof error === 'object' && 'message' in error && typeof error.message === 'string'
+						? decodeEntities( error.message )
+						: __( 'The action failed.', 'spacepress-admin' );
+				void createErrorNotice( message, { type: 'snackbar' } );
+			} );
+	};
 
 	// Determine breadcrumb items
 	const breadcrumbItems = breadcrumbs || [
@@ -298,7 +337,27 @@ export function UserEditContent( {
 							<Icon icon={ arrowUpRight } size={ 16 } />
 						</Button>
 					) }
-					{ ! isSelfProfile && (
+					{ isMember && data.sp_account?.manage_url && (
+						<Button
+							variant="outline"
+							size="compact"
+							onClick={ () => {
+								window.open(
+									data.sp_account?.manage_url ?? '',
+									'_blank',
+									'noopener,noreferrer'
+								);
+							} }
+						>
+							{ sprintf(
+								/* translators: %s: the host, e.g. Spacefast. */
+								__( 'Manage in %s', 'spacepress-admin' ),
+								data.sp_account.managed_by ?? 'Spacefast'
+							) }
+							<Icon icon={ arrowUpRight } size={ 16 } />
+						</Button>
+					) }
+					{ ! isSelfProfile && ! isMember && (
 						<Menu>
 							<Menu.TriggerButton
 								render={
@@ -310,6 +369,41 @@ export function UserEditContent( {
 								}
 							/>
 							<Menu.Popover>
+								{ typeof identityStatus === 'string' && (
+									<>
+										<Menu.Item
+											onClick={ () =>
+												isSuspended( data )
+													? accountAction( 'restore', __( 'Account restored.', 'spacepress-admin' ) )
+													: accountAction( 'suspend', __( 'Suspended and signed out.', 'spacepress-admin' ) )
+											}
+										>
+											<Menu.ItemLabel>
+												{ isSuspended( data )
+													? __( 'Unsuspend', 'spacepress-admin' )
+													: __( 'Suspend', 'spacepress-admin' ) }
+											</Menu.ItemLabel>
+										</Menu.Item>
+										<Menu.Item
+											onClick={ () =>
+												accountAction( 'sign-out', __( 'Every session was signed out.', 'spacepress-admin' ) )
+											}
+										>
+											<Menu.ItemLabel>
+												{ __( 'Sign out everywhere', 'spacepress-admin' ) }
+											</Menu.ItemLabel>
+										</Menu.Item>
+									</>
+								) }
+								<Menu.Item
+									onClick={ () =>
+										accountAction( 'password-reset', __( 'Password reset email sent.', 'spacepress-admin' ) )
+									}
+								>
+									<Menu.ItemLabel>
+										{ __( 'Send password reset', 'spacepress-admin' ) }
+									</Menu.ItemLabel>
+								</Menu.Item>
 								<Menu.Item
 									onClick={ () => {
 										setIsDeleteModalOpen( true );

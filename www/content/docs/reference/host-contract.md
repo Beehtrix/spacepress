@@ -48,7 +48,7 @@ Host contract version: **2** (`hostContract` in the manifest).
 | `/wp-json/spacepress/v1/*` | SpacePress's HTTP API: kinds, globals, actions, files, `/me`, one route on WordPress's REST server. Every answer is `Cache-Control: private, no-store` with `Vary: Origin, Cookie, Authorization`, except file streams and `/openapi.json` |
 | `/identity/*` | SpacePress Identity's issuer and pages, when the app mounts identity |
 | `/wp-json/spacepress-identity/v1/*` | SpacePress Identity's REST API |
-| `/wp-admin/new/*` | SpacePress Admin, unless the app sets `admin: false`: served by wp-admin's `admin.php?page=spacepress-admin`. Apache applies the plugin's `.htaccess` rule; any other server must send a path that is not a file to WordPress's `index.php`, which redirects it to `admin.php?page=spacepress-admin&p=<route>` |
+| `/wp-admin/new/*` | SpacePress Admin, unless the app sets `admin: false`: served by wp-admin's `admin.php?page=spacepress-admin`. Apache applies the plugin's `.htaccess` rule; any other server must send a path that is not a file to WordPress's `index.php`, which redirects it to `admin.php?page=spacepress-admin&p=<route>`. `?embed=1` renders any route without the admin's sidebar for a page that frames it, `&theme=light|dark` sets its theme, and the framing page changes it with `postMessage({type: 'spacepress:theme', theme: 'light'|'dark'})`; the admin answers `{type: 'spacepress:ready', route}` and then `{type: 'spacepress:route', route}` on each navigation. The Users route is `/wp-admin/new/users` (tabs `/users/list/app` and `/users/list/members` once a member exists) |
 
 The app API is `/wp-json/spacepress/v1`; actions are `POST /wp-json/spacepress/v1/actions/<name>`. The generated client runs each kind, action and global operation as the app's WordPress Ability at core's run route, `/wp-json/wp-abilities/v1/abilities/<app>/<name>/run`, and uses the app API for media, revisions, `me`, uploads, file streams, live subscriptions and sign-in: route `/wp-json/*` to WordPress and never cache it. The client is a file of the compiled tree (`client/client.js`); the host chooses the URL it serves it at.
 
@@ -70,7 +70,11 @@ The app API is `/wp-json/spacepress/v1`; actions are `POST /wp-json/spacepress/v
 | `sp_purge_urls` | action | the root-relative URLs a committed content write changed, for a host's page cache, each with the query string a page was cached under (only parameters the page declares as `search`; a request with any other parameter is answered `private, no-store` and never named here); `/*` after a new build goes live |
 | `sp_private_probe_url` | filter | the URL the private-files probe fetches, when the public URL is not reachable from the server |
 | `sp_prebuild_url` | filter | the URL a prebuilt page is rendered from, when the site cannot reach its own address (`output: "server"` with `prerender`) |
-| `sp_identity_providers` | filter | OpenID Connect sign-in providers SpacePress Identity offers |
+| `sp_identity_providers` | filter | OpenID Connect sign-in providers SpacePress Identity offers, after the app's own (`SP_IDENTITY_GOOGLE_*`, `SP_IDENTITY_OIDC_*` variables): add an entry keyed by provider name, keep the others |
+| `sp_identity_provider_account` | filter | the WordPress user an external identity signs in to the first time, with `($userId, $issuer, $subject, $provider)`: return a user the host already keeps for that person (a Space member), or `0` to let SpacePress Identity create an app user; never matched by email |
+| `sp_member_role` | filter | a Space member's role as the host names it, with `($role, $userId)`, shown read-only on the Users screen; members are the `wp_users` rows with `_spacefast_principal_kind` user meta (`_spacefast_principal_avatar_url` is their avatar) |
+| `sp_members_url` | filter | where the host manages the Space's members, with `($url, $userId)`, linked from a member's row |
+| `sp_admin_frame_ancestors` | filter | the `frame-ancestors` sources SpacePress Admin sends (default `'self'`; none on a managed build, where the host's own policy applies); the admin never sends `X-Frame-Options` |
 | `sp_identity_rest_cookie_auth` | filter | lets the identity session cookie authenticate the app's REST API (a host serving its own frontend) |
 | `sp_fetch_allow_address` | filter | allows an outgoing `fetch` to an address SpacePress denies by default |
 | `sp_runtime_loaded` | action | the runtime has booted; register commands and seams after it |
@@ -103,7 +107,7 @@ A build with prebuilt pages writes their HTML and Markdown below `wp-content/cac
 
 ### Table prefix
 
-SpacePress puts every table under WordPress's `$wpdb->prefix` and never changes it. App tables are `{prefix}sp_<table>`, system tables `{prefix}sp__<name>`, identity tables `{prefix}sp_identity_<name>`. The host owns the prefix: a host that binds several apps to one database gives each its own prefix before WordPress loads. An app's `existingTable` must be under that prefix, and not WordPress's, SpacePress's, Action Scheduler's, identity's or WooCommerce's own table, nor under another site's longer prefix, which need not end in `_`. The longest name SpacePress adds after it is 29 characters, so a prefix may be at most 35 characters.
+SpacePress puts every table under WordPress's `$wpdb->prefix` and never changes it. App tables are `{prefix}sp_<table>`, system tables `{prefix}sp__<name>`, identity tables `{prefix}sp_identity_<name>`. The host owns the prefix and sets it before WordPress loads. An app's `existingTable` must be under that prefix, and not WordPress's, SpacePress's, Action Scheduler's, identity's or WooCommerce's own table, nor under another site's longer prefix, which need not end in `_`. The longest name SpacePress adds after it is 29 characters, so a prefix may be at most 35 characters.
 
 ### Manifest `host` object
 
@@ -133,6 +137,10 @@ the ordinary 35-character limit shown below.
     "sp_private_probe_url",
     "sp_prebuild_url",
     "sp_identity_providers",
+    "sp_identity_provider_account",
+    "sp_member_role",
+    "sp_members_url",
+    "sp_admin_frame_ancestors",
     "sp_identity_rest_cookie_auth",
     "sp_fetch_allow_address",
     "sp_runtime_loaded",

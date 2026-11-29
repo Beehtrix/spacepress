@@ -542,6 +542,10 @@ export default function IdentityStage() {
 			const providers = Array.isArray( auth.providers )
 				? auth.providers.map( String )
 				: [];
+			const callbacks =
+				auth.callbacks && typeof auth.callbacks === 'object'
+					? ( auth.callbacks as Record< string, unknown > )
+					: {};
 			const keysObj =
 				auth.keys && typeof auth.keys === 'object'
 					? ( auth.keys as { keys?: Row[] } )
@@ -556,18 +560,35 @@ export default function IdentityStage() {
 								{ __( 'Email & password sign-in active. No external OAuth providers configured.', 'spacepress-admin' ) }
 							</p>
 						) : (
-							<div>
-								{ providers.map( ( p ) => (
-									<span
-										key={ p }
-										className="sp-identity-badge is-success"
-										style={ { marginInlineEnd: 6 } }
-									>
-										{ p }
-									</span>
-								) ) }
-							</div>
+							<table className="sp-identity-table">
+								<thead>
+									<tr>
+										<th>{ __( 'Provider', 'spacepress-admin' ) }</th>
+										<th>{ __( 'Redirect URI', 'spacepress-admin' ) }</th>
+									</tr>
+								</thead>
+								<tbody>
+									{ providers.map( ( p ) => (
+										<tr key={ p }>
+											<td>
+												<span className="sp-identity-badge is-success">
+													{ p }
+												</span>
+											</td>
+											<td className="sp-identity-code">
+												{ String( callbacks[ p ] ?? '—' ) }
+											</td>
+										</tr>
+									) ) }
+								</tbody>
+							</table>
 						) }
+						<p className="sp-identity-muted">
+							{ __(
+								'Add Google with SP_IDENTITY_GOOGLE_CLIENT_ID and SP_IDENTITY_GOOGLE_CLIENT_SECRET, or an OpenID Connect provider with discovery and a UserInfo endpoint (Okta, Auth0, Microsoft Entra ID, Keycloak) with SP_IDENTITY_OIDC_ISSUER, SP_IDENTITY_OIDC_CLIENT_ID, SP_IDENTITY_OIDC_CLIENT_SECRET and SP_IDENTITY_OIDC_NAME. Register the redirect URI shown with the provider.',
+								'spacepress-admin'
+							) }
+						</p>
 					</div>
 					<div className="sp-identity-card">
 						<div className="sp-identity-toolbar">

@@ -12,6 +12,18 @@ export function UserListEmptyState( { slug }: UserListEmptyStateProps ) {
 	if ( slug === 'all' ) {
 		title = __( 'No users', 'spacepress-admin' );
 		description = __( 'Any users will appear here.', 'spacepress-admin' );
+	} else if ( slug === 'app' ) {
+		title = __( 'No app users', 'spacepress-admin' );
+		description = __(
+			'People who sign up or sign in to the app appear here.',
+			'spacepress-admin'
+		);
+	} else if ( slug === 'members' ) {
+		title = __( 'No Space members', 'spacepress-admin' );
+		description = __(
+			'Members of this Space appear here after their first visit.',
+			'spacepress-admin'
+		);
 	} else {
 		// Get translatable role name
 		const getRoleName = ( role: string ) => {

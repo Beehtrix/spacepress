@@ -45,6 +45,16 @@ const THEME_COLOR_PRESETS: Record< string, ThemeColorSettings > = {
 	},
 };
 
+// What a framing host sends for `light` and `dark` (embed mode). The dark
+// scheme seeds both surfaces dark, so the whole admin follows the host.
+export const HOST_THEME_PRESETS: Record< 'light' | 'dark', ThemeColorSettings > = {
+	light: THEME_COLOR_PRESETS.wpModernLight,
+	dark: {
+		app: { background: '#1e1e1e', primary: '#3858e9' },
+		sidebar: { background: '#1e1e1e', primary: '#3858e9' },
+	},
+};
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const PREFERENCE_NAMES = [
 	'interfaceTheme',

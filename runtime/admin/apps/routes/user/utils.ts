@@ -90,3 +90,13 @@ export function isInInviteMode(
 ): boolean {
 	return viewConfig?.is_invite_mode ?? false;
 }
+
+/** Whether a user is a Space member the host manages (its credentials, role and membership are the host's). */
+export function isSpaceMember( user: ExtendedUser | undefined ): boolean {
+	return user?.sp_account?.type === 'member';
+}
+
+/** Whether a user's account is suspended. */
+export function isSuspended( user: ExtendedUser | undefined ): boolean {
+	return user?.sp_account?.status === 'suspended';
+}

@@ -300,3 +300,12 @@
 		display: none;
 	}
 }
+
+// Embed mode (`?embed=1`): no sidebar, so the stage starts at the frame's left edge.
+.spacepress-admin-layout.is-embedded {
+	.spacepress-admin-layout__surface {
+		@include mixins.break-medium {
+			margin-left: variables.$grid-unit-10;
+		}
+	}
+}

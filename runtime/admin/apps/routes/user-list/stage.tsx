@@ -27,6 +27,7 @@ import { useFullEditAction } from './actions/full-edit';
 import { useQuickEditAction } from './actions/quick-edit';
 import { useDeleteUserAction } from './actions/delete-user';
 import { useUpdateUserRoleAction } from './actions/update-role';
+import { useAccountActions } from './actions/account';
 import { RoleTabs } from './role-tabs';
 import { getDefaultView, viewToQuery } from './view-utils';
 import type { ExtendedUser } from '../user/types';
@@ -62,6 +63,7 @@ export default function UserList() {
 	const {
 		viewConfig,
 		labels,
+		actions: enabledActions,
 		defaultLayouts: configDefaultLayouts,
 	} = useViewConfig( 'root', 'user' );
 
@@ -69,7 +71,7 @@ export default function UserList() {
 		() =>
 			configDefaultLayouts || {
 				table: {
-					fields: [ 'name', 'email', 'roles', 'posts' ],
+					fields: [ 'name', 'account', 'email', 'roles', 'posts' ],
 					density: 'comfortable',
 					titleField: 'username',
 					mediaField: 'avatar',
@@ -180,6 +182,9 @@ export default function UserList() {
 	const fullEditAction = useFullEditAction();
 	const deleteAction = useDeleteUserAction();
 	const updateRoleAction = useUpdateUserRoleAction();
+	const accountActions = useAccountActions();
+	const accountEnabled =
+		Array.isArray( enabledActions ) && enabledActions.includes( 'account' );
 
 	const actions: Action< User >[] = useMemo( () => {
 		const actionsArray = [];
@@ -206,6 +211,11 @@ export default function UserList() {
 			actionsArray.push( updateRoleAction );
 		}
 
+		// Suspend, unsuspend, sign out and password reset (app users only).
+		if ( accountEnabled ) {
+			actionsArray.push( ...accountActions );
+		}
+
 		// Delete action
 		if ( deleteAction ) {
 			actionsArray.push( deleteAction );
@@ -217,6 +227,8 @@ export default function UserList() {
 		fullEditAction,
 		view.type,
 		updateRoleAction,
+		accountActions,
+		accountEnabled,
 		deleteAction,
 	] );
 

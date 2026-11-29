@@ -54,6 +54,7 @@ import { store as rootStore } from '../../store';
 import UnsavedChangesWarning from '../unsaved-changes-warning';
 import { findClosestMenuItem } from '../sidebar/path-matching';
 import NavigationProgressBar from '../navigation-progress-bar';
+import { announceRoute, isEmbedded } from '../../embed';
 const AIAgent = lazy(() => import('@spacepress-admin/ai-agent'));
 const Canvas = lazy( () => import('../canvas') );
 import UnsavedChangesModal from '../unsaved-changes-modal';
@@ -191,6 +192,12 @@ function Root() {
 		setIsMobileSidebarOpen( false );
 	}, [ location.pathname, isMobileViewport ] );
 
+	// Embed mode: the host frame shows its own navigation, so the admin shows none.
+	const embedded = isEmbedded();
+	useEffect( () => {
+		announceRoute( location.pathname );
+	}, [ location.pathname ] );
+
 	useEffect(() => {
         if (!agentEnabled) return;
         void preloadSitemapData();
@@ -225,7 +232,7 @@ function Root() {
 						// The inner ThemeProvider applies the chosen scheme to its children
 					 }
 					<ThemeProvider color={ themeColorSettings.sidebar }>
-						{ isMobileViewport && (
+						{ isMobileViewport && ! embedded && (
 							<Page.SidebarToggleFill>
 								<IconButton
 									variant="minimal"
@@ -251,6 +258,7 @@ function Root() {
 								'spacepress-admin-layout',
 								navigateRegionsProps.className,
 								{
+									'is-embedded': embedded,
 									'has-full-canvas':
 										canvas && ! canvas.isPreview,
 									'is-canvas-compact':
@@ -295,7 +303,8 @@ function Root() {
 								</AnimatePresence>
 								<AnimatePresence>
 									{ isMobileViewport &&
-										isMobileSidebarOpen && (
+										isMobileSidebarOpen &&
+										! embedded && (
 											<motion.div
 												initial={ { x: '-100%' } }
 												animate={ { x: 0 } }
@@ -313,7 +322,7 @@ function Root() {
 											</motion.div>
 										) }
 								</AnimatePresence>
-								{ ! isMobileViewport && (
+								{ ! isMobileViewport && ! embedded && (
 									<NavigableRegion
 										ariaLabel={ __(
 											'Navigation',
