@@ -128,6 +128,8 @@ $out['draft'] = array( fetch( "$url/notes/secret/" )['status'], fetch( "$url/not
 // A signed-in visitor, a query string, and a POST all fall through to WordPress.
 $out['signed in'] = fetch( "$url/about/", array( $cookie( 'chief' ) ) )['prebuilt'];
 $out['query']     = fetch( "$url/about/?utm=x" )['prebuilt'];
+// A link's tracking tags alone (`utm_*`, `fbclid`) are the page itself: its file answers.
+$out['tagged'] = array( fetch( "$url/about/?utm_source=x&fbclid=1" )['prebuilt'], fetch( "$url/about.md?utm_source=x" )['prebuilt'] );
 // A prerender header that isn't this site's is an ordinary request.
 $out['forged'] = fetch( "$url/notes/hello/", array( 'X-SpacePress-Prerender: ' . str_repeat( '0', 64 ), $cookie( 'chief' ) ) )['prebuilt'];
 

@@ -397,6 +397,7 @@ foreach ( array(
 	array( '/notes/?page=2&utm_source=x', array( 'page' ), false ),
 	array( '/notes/?junk=1', array(), false ),
 	array( '/notes/?', array(), false ),
+	array( '/notes/?&', array( 'page' ), false ),
 	array( '/notes/?page=2&page=3', array( 'page' ), true ),
 	array( '/notes/?%70age=2', array( 'page' ), true ),
 	array( '/notes/?q=' . str_repeat( 'a', 600 ), array( 'q' ), false ),
@@ -409,6 +410,28 @@ foreach ( array(
 	array( 'notes/', array(), false ),
 ) as [$uri, $declared, $want] ) {
 	eq( "shareable: $uri", \SpacePress\Render\Cache::shareable( $uri, $declared ), $want );
+}
+
+// ---- tracking tags: dropped unless the page declares them; every other parameter kept as sent ----
+foreach ( array(
+	array( '/notes/', array(), '/notes/' ),
+	array( '/notes/?utm_source=x', array(), '/notes/' ),
+	array( '/notes/?utm_source=x&utm_medium=social&fbclid=a&gclid=b', array(), '/notes/' ),
+	array( '/notes/?page=2&utm_source=x', array( 'page' ), '/notes/?page=2' ),
+	array( '/notes/?utm_source=x&junk=1', array(), '/notes/?junk=1' ),
+	array( '/notes/?utm_source=x', array( 'utm_source' ), '/notes/?utm_source=x' ),
+	array( '/notes/?q=a%20b&utm%5Fsource=x&q=c', array( 'q' ), '/notes/?q=a%20b&q=c' ),
+	array( '/notes/?utmost=1', array(), '/notes/?utmost=1' ),
+	array( '/notes/?', array(), '/notes/?' ),
+	array( '/notes/?&&utm_source=x', array(), '/notes/?&' ),
+	// The `?` stays while a segment is left, so these are `/notes/?`, never shared as `/notes/`.
+	array( '/notes/?&utm_source=x', array(), '/notes/?' ),
+	array( '/notes/?utm_source=x&', array(), '/notes/?' ),
+	// A segment's own leading `?` names another parameter (`?fbclid`), which a cache keys on.
+	array( '/notes/??fbclid=1', array(), '/notes/??fbclid=1' ),
+	array( '/catalog/?media=nvme&?utm_source=x', array( 'media' ), '/catalog/?media=nvme&?utm_source=x' ),
+) as [$uri, $declared, $want] ) {
+	eq( "untracked: $uri", \SpacePress\Render\Cache::untracked( $uri, $declared ), $want );
 }
 eq(
 	'a `//` URI records nothing, under neither page',

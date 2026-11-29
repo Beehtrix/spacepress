@@ -89,16 +89,21 @@ $url = $site->url();
 function fetch( string $url, array $requestHeaders = array() ): array {
 	$ch      = curl_init( $url );
 	$headers = array();
+	$twin    = null;
 	curl_setopt_array(
 		$ch,
 		array(
 			CURLOPT_RETURNTRANSFER => true,
 			CURLOPT_TIMEOUT        => 30,
 			CURLOPT_HTTPHEADER     => $requestHeaders,
-			CURLOPT_HEADERFUNCTION => static function ( $ch, string $line ) use ( &$headers ): int {
+			CURLOPT_HEADERFUNCTION => static function ( $ch, string $line ) use ( &$headers, &$twin ): int {
 				if ( str_contains( $line, ':' ) ) {
 					[$name, $value]                         = explode( ':', $line, 2 );
 					$headers[ strtolower( trim( $name ) ) ] = trim( $value );
+				}
+				// The Markdown twin's `Link` among any others, without the origin.
+				if ( preg_match( '#^link:\s*<\w+://[^/]+([^>]*)>; rel="alternate"; type="text/markdown"#i', $line, $link ) === 1 ) {
+					$twin = $link[1];
 				}
 				return strlen( $line );
 			},
@@ -108,6 +113,7 @@ function fetch( string $url, array $requestHeaders = array() ): array {
 	preg_match_all( '#<li>([^<]*)</li>#', $body, $items );
 	preg_match( '#<p class="(?:top|drive|about)">([^<]*)</p>#', $body, $line );
 	preg_match( '#data-currency="([^"]*)"#', $body, $currency );
+	preg_match( '#<link rel="alternate" type="text/markdown" href="\w+://[^/"]+([^"]*)"#', $body, $tag );
 	return array(
 		'status'          => (int) curl_getinfo( $ch, CURLINFO_RESPONSE_CODE ),
 		'cache'           => $headers['cache-control'] ?? null,
@@ -117,7 +123,9 @@ function fetch( string $url, array $requestHeaders = array() ): array {
 		'cookie'          => $headers['set-cookie'] ?? null,
 		'location'        => isset( $headers['location'] ) ? parse_url( $headers['location'], PHP_URL_PATH ) : null,
 		'prebuilt'        => $headers['x-spacepress-prebuilt'] ?? null,
-		'menu'            => str_contains( $body, 'Fixture menu link' ),
+		// The Markdown twin the page names: in its `Link` header, then in its `<link>` tag.
+		'twin'            => array( $twin, isset( $tag[1] ) ? html_entity_decode( $tag[1] ) : null ),
+		'menu'           => str_contains( $body, 'Fixture menu link' ),
 		'template'        => str_contains( $body, 'Fixture template body' ),
 		'rolled template' => str_contains( $body, 'Template rollback probe' ),
 		'items'           => $items[1],
@@ -277,7 +285,7 @@ $out['option delete']   = array(
 // A parameter the page doesn't declare is not a page of its own: never shared, never recorded.
 $before = $index();
 $junk   = array();
-foreach ( array( '/about/?junk=1', '/about/?junk=2', '/catalog/?junk=1', '/catalog/?media=nvme&junk=1', '/drives/alpha/?utm_source=x', '/catalog.md?junk=1' ) as $path ) {
+foreach ( array( '/about/?junk=1', '/about/?junk=2', '/catalog/?junk=1', '/catalog/?media=nvme&junk=1', '/drives/alpha/?utm_source=x&junk=1', '/drives/alpha/?&&utm_source=x', '/catalog.md?junk=1' ) as $path ) {
 	$seen          = fetch( $url . $path );
 	$junk[ $path ] = array( $seen['status'], $seen['cache'], $seen['edge'] );
 }
@@ -287,6 +295,22 @@ $out['junk']              = array(
 );
 $edited                   = $announced( static fn () => $db->update( 'drives', array( 'stock' => 7 ), array( 'id' => $alpha ) ) );
 $out['junk']['announced'] = array_values( array_filter( $edited ?? array(), static fn ( string $p ): bool => str_contains( $p, 'junk' ) || str_contains( $p, 'utm_' ) ) );
+// Tracking tags alone are the untagged page: shared, recorded and purged as its URL, and a declared
+// parameter beside them stays a variant of its own. The shared copy names its twin without them.
+$before = $index();
+$tagged = array();
+$twins  = array();
+foreach ( array( '/drives/alpha/?utm_source=x&fbclid=1', '/catalog/?utm_campaign=y&media=nvme' ) as $path ) {
+	$seen            = fetch( $url . $path );
+	$tagged[ $path ] = array( $seen['status'], $seen['cache'], $seen['edge'] );
+	$twins[ $path ]  = $seen['twin'];
+}
+$out['tagged'] = array(
+	'answers'  => $tagged,
+	'twins'    => $twins,
+	'recorded' => array_values( array_diff( $index(), $before ) ),
+	'tagged'   => array_values( array_filter( $index(), static fn ( string $p ): bool => str_contains( $p, 'utm_' ) || str_contains( $p, 'fbclid' ) ) ),
+);
 // Declared parameters: each value is a page of its own, up to MAX_VARIANTS recorded per path. One
 // more is answered, private, and recorded nowhere, so a write names a bounded list. A variant no
 // render has confirmed for two cache windows gives its place up.

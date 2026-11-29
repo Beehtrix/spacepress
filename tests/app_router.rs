@@ -1617,6 +1617,8 @@ fn prebuilt_pages_serve_before_wordpress_and_rebuild_after_writes() {
     for key in ["signed in", "query", "forged"] {
         assert_eq!(seen[key], false, "{key}");
     }
+    // Tracking tags alone are no query of the page's: the page's file and its twin's answer.
+    assert_eq!(seen["tagged"], json!([true, true]));
     // An edit: the note renders per request with the new title at once, other prebuilt pages keep
     // their files, and the action writes the new file.
     assert_eq!(seen["after write"], json!([false, "<h1>Hello again"]));
@@ -4370,6 +4372,23 @@ fn page_caches_drop_what_a_write_changed() {
     }
     assert_eq!(seen["junk"]["recorded"], json!([]), "{seen}");
     assert_eq!(seen["junk"]["announced"], json!([]), "{seen}");
+    // Tracking tags alone (`utm_*`, `fbclid`): the untagged page's shared copy, under its URL, so
+    // no tagged URL joins the index and the untagged URL's purge covers the tagged links.
+    for (path, answer) in seen["tagged"]["answers"].as_object().unwrap() {
+        assert_eq!(answer, &json!([200, shared, "cache"]), "{path}: {seen}");
+    }
+    assert_eq!(seen["tagged"]["recorded"], json!([]), "{seen}");
+    assert_eq!(seen["tagged"]["tagged"], json!([]), "{seen}");
+    // Nor does the shared copy hand one visitor's tags to the next: its `Link` header and `<link>`
+    // tag name the untagged page's twin.
+    assert_eq!(
+        seen["tagged"]["twins"],
+        json!({
+            "/drives/alpha/?utm_source=x&fbclid=1": ["/drives/alpha.md", "/drives/alpha.md"],
+            "/catalog/?utm_campaign=y&media=nvme": ["/catalog.md?media=nvme", "/catalog.md?media=nvme"],
+        }),
+        "{seen}"
+    );
     // Declared parameters: 20 recorded variants of one path, the rest private; a write names those
     // 20 (and their twins), not the whole host; a variant unconfirmed for two windows gives way.
     assert_eq!(
