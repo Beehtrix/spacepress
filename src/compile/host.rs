@@ -62,7 +62,7 @@ impl Compiler<'_, '_> {
         }
     }
 
-    fn is_global(&mut self, e: &Expr, g: &str) -> bool {
+    pub(super) fn is_global(&mut self, e: &Expr, g: &str) -> bool {
         matches!(&e.kind, ExprKind::Ident(n) if n == g)
             && matches!(self.resolve(g, e.span), Ok(Resolved::Global(x)) if x == g)
     }
@@ -158,8 +158,7 @@ impl Compiler<'_, '_> {
         Ok(Out::atom(format!("\\SpacePress\\Host::{method}()"), Ty::Str))
     }
 
-    /// Reads: `process.env.NAME`, `process.platform`, `navigator.platform`, and refusals for every
-    /// other host member read.
+    /// Host reads and source diagnostics for unsupported members.
     pub(super) fn host_member(&mut self, obj: &Expr, prop: &str, prop_span: Span) -> Result<Option<Out>> {
         if self.is_process_env(obj) {
             return self.env_read(prop, prop_span).map(Some);
@@ -167,6 +166,9 @@ impl Compiler<'_, '_> {
         if self.is_global(obj, "navigator") {
             return match prop {
                 "platform" => self.platform_read("navigator", prop_span).map(Some),
+                "userAgent" if self.javascript_module(self.fx.as_ref().expect("fn").module) => {
+                    Ok(Some(Out::atom(php_str(crate::eval::NAVIGATOR_USER_AGENT), Ty::Str)))
+                }
                 _ => Err(crate::eval::navigator_member_refusal(prop, prop_span)),
             };
         }

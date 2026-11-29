@@ -991,6 +991,17 @@ $cases[]      = array(
 	),
 );
 $deviations[] = array( 'borrowed methods cannot change families', fn () => Js::dynamicCallMethod( Js::dynamicGet( new JsArray(), 'includes' ), 'call', new JsArray( array( 'abc', 'ab' ) ) ), array( '$err' => 'TypeError' ) );
+$cases[]      = array(
+	'(() => { const f = Set.prototype.has; const bind = f.bind; return bind.call(f, new Set(["first"]), "first")("second"); })()',
+	function () {
+		$callable = Js::builtin_method_value( 'Set', 'has' );
+		$bind     = Js::dynamicGet( $callable, 'bind' );
+		$set      = Js::dynamicConstruct( 'Set', new JsArray( array( new JsArray( array( 'first' ) ) ) ) );
+		$bound    = Js::dynamicCallMethod( $bind, 'call', new JsArray( array( $callable, $set, 'first' ) ) );
+		return Js::dynamicCall( $bound, new JsArray( array( 'second' ) ) );
+	}
+);
+$deviations[] = array( 'binding arbitrary functions is unsupported', fn () => Js::dynamicCallMethod( static fn () => 1, 'bind', new JsArray() ), array( '$err' => 'TypeError' ) );
 $cases[]      = array( '[Array.from("a🙂b"), [1,2].with(-1, 9), [1,2].toReversed()]', fn () => array( Js::from( 'a🙂b' ), Js::with( new JsArray( array( 1, 2 ) ), -1, 9 ), Js::toReversed( new JsArray( array( 1, 2 ) ) ) ) );
 $cases[]      = array(
 	'(() => { const a = [1]; const n = a.push(2); const x = a.pop(); const m = a.unshift(0); const y = a.shift(); return [n,x,m,y,a]; })()',
@@ -1235,7 +1246,6 @@ $deviations = array_merge(
 		array( 'loose function comparison requiring source text is refused', fn () => Js::looseEq( static fn () => 1, '()=>1' ), array( '$err' => 'TypeError' ) ),
 		array( 'function string conversion is refused', fn () => Js::str( static fn () => 1 ), array( '$err' => 'TypeError' ) ),
 		array( 'function metadata reads are refused', fn () => Js::dynamicGet( static fn () => 1, 'length' ), array( '$err' => 'TypeError' ) ),
-		array( 'function binding values are refused', fn () => Js::dynamicGet( static fn () => 1, 'bind' ), array( '$err' => 'TypeError' ) ),
 		array( 'function own properties are refused', fn () => Js::dynamicStaticCall( 'Object', 'hasOwn', new JsArray( array( static fn () => 1, 'length' ) ) ), array( '$err' => 'TypeError' ) ),
 		array( 'repeated captures are refused', fn () => Js::re( '(a(b)?)+', '' ), array( '$err' => 'SyntaxError' ) ),
 		array( 'astral regex quantifiers need Unicode mode', fn () => Js::re( '^😀+$', '' )->test( '😀😀' ), array( '$err' => 'SyntaxError' ) ),

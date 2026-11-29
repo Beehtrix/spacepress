@@ -110,16 +110,58 @@ class StoreError extends Error {
   }
 }
 class NotFound extends StoreError {
-  constructor(key) { super("NotFound", `missing ${key}`); Error.captureStackTrace(this, NotFound); }
+  constructor(key) {
+    super("NotFound", `missing ${key}`);
+    this.name = this.constructor.name;
+    Error.captureStackTrace?.(this, this.constructor);
+  }
 }
 class Plain extends Error {}
 class Typed extends TypeError {}
 class Syntax extends SyntaxError {}
+class NamedMethod extends NotFound {
+  static name() { return "name method"; }
+}
+class NamedBase { static name = "base"; }
+class NamedChild extends NamedBase {}
+class NamedOverride extends NamedBase { static name = "override"; }
+class NullName extends NamedBase { static name = null; }
+class ReadOnlyName {}
+class InheritedName extends ReadOnlyName {}
+class InheritedNameMethod extends NamedMethod {}
+
+function nameAfterDelete(ctor) {
+  const deleted = delete ctor.name;
+  let assignment = "";
+  try { ctor.name = "ignored"; } catch (error) { assignment = error.name; }
+  return [deleted, assignment, ctor.name];
+}
+
+function constructorNames() {
+  let readOnly = "";
+  try { NamedChild.name = "ignored"; } catch (error) { readOnly = error.name; }
+  const before = NamedChild.name;
+  const deleted = delete NamedChild.name;
+  const inherited = NamedChild.name;
+  NamedChild.name = "own";
+  const deletedOverride = delete NamedOverride.name;
+  const deletedMethodShadow = delete InheritedNameMethod.name;
+  const inheritedMethod = InheritedNameMethod.name();
+  return [
+    readOnly, before, deleted, inherited, NamedChild.name, NamedBase.name, deletedOverride, NamedOverride.name,
+    NullName.name, nameAfterDelete(InheritedName), nameAfterDelete(ReadOnlyName),
+    deletedMethodShadow, inheritedMethod, delete InheritedNameMethod.name,
+  ];
+}
+
+function makeError(ErrorClass, ...args) {
+  return new ErrorClass(...args);
+}
 
 export function untypedErrors() {
   const results = [];
   for (const run of [
-    () => { throw new NotFound("a"); },
+    () => { throw makeError(NotFound, "a"); },
     () => { throw StoreError.wrap(new RangeError("range")); },
     () => { throw StoreError.wrap("text"); },
     () => { throw { code: "raw" }; },
@@ -141,9 +183,11 @@ export function untypedErrors() {
   let json = [];
   try { JSON.parse("{"); } catch (error) { json = [error instanceof SyntaxError, error instanceof Error, error instanceof TypeError, error.name]; }
   const caused = new StoreError("Invalid", "outer", "inner");
+  let invalidConstructor = false;
+  try { makeError("Map"); } catch (error) { invalidConstructor = error instanceof TypeError; }
   return {
     results, plain: [String(plain), plain.message, plain.name, Object.hasOwn(plain, "message"), Object.keys(plain).length],
     caused: [caused.cause, caused.permanent, Object.hasOwn(caused, "cause"), Object.keys(caused).length],
-    text: String(new NotFound("t")), json,
+    text: String(new NotFound("t")), methodName: NamedMethod.name(), names: constructorNames(), json, invalidConstructor,
   };
 }

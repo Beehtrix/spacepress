@@ -2,7 +2,7 @@
 //! Resolves local sources and installed source packages; never installs or executes package code.
 
 use crate::diag::{self, Diag, Result, Span};
-use crate::ir::{ArrEl, DeclKind, Expr, ExprKind, FnBody, Func, Module, Pat, Prop, PropKey, Stmt};
+use crate::ir::{ArrEl, ClassFieldKey, DeclKind, Expr, ExprKind, FnBody, Func, Module, Pat, Prop, PropKey, Stmt};
 use crate::lower::Lowerer;
 use oxc_allocator::Allocator;
 use oxc_parser::{ParseOptions, Parser};
@@ -1671,7 +1671,7 @@ fn import_source(s: &Stmt) -> Option<(String, Span)> {
         Stmt::ExportNames {
             from: Some(from), span, ..
         }
-        | Stmt::ExportAll { from, span } => Some((from.clone(), *span)),
+        | Stmt::ExportAll { from, span, .. } => Some((from.clone(), *span)),
         _ => None,
     }
 }
@@ -2323,6 +2323,9 @@ impl CommonJsScope<'_> {
                     validate_commonjs_name(base, class.span)?;
                 }
                 for field in &class.fields {
+                    if let ClassFieldKey::Symbol(key) = &field.key {
+                        self.expression(key)?;
+                    }
                     if let Some(value) = &field.init {
                         self.expression(value)?;
                     }

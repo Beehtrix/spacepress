@@ -533,6 +533,154 @@
         "end": "2026-11-02",
         "package": "@thi.ng/strings"
       }
+    },
+    {
+      "name": "jose",
+      "version": "6.1.0",
+      "license": "MIT",
+      "repository": {
+        "url": "git+https://github.com/panva/jose.git",
+        "type": "git"
+      },
+      "exports": {
+        ".": {
+          "types": "./dist/types/index.d.ts",
+          "default": "./dist/webapi/index.js"
+        },
+        "./errors": {
+          "types": "./dist/types/util/errors.d.ts",
+          "default": "./dist/webapi/util/errors.js"
+        },
+        "./jwt/sign": {
+          "types": "./dist/types/jwt/sign.d.ts",
+          "default": "./dist/webapi/jwt/sign.js"
+        },
+        "./base64url": {
+          "types": "./dist/types/util/base64url.d.ts",
+          "default": "./dist/webapi/util/base64url.js"
+        },
+        "./jwks/local": {
+          "types": "./dist/types/jwks/local.d.ts",
+          "default": "./dist/webapi/jwks/local.js"
+        },
+        "./jwt/decode": {
+          "types": "./dist/types/util/decode_jwt.d.ts",
+          "default": "./dist/webapi/util/decode_jwt.js"
+        },
+        "./jwt/verify": {
+          "types": "./dist/types/jwt/verify.d.ts",
+          "default": "./dist/webapi/jwt/verify.js"
+        },
+        "./key/export": {
+          "types": "./dist/types/key/export.d.ts",
+          "default": "./dist/webapi/key/export.js"
+        },
+        "./key/import": {
+          "types": "./dist/types/key/import.d.ts",
+          "default": "./dist/webapi/key/import.js"
+        },
+        "./jwks/remote": {
+          "types": "./dist/types/jwks/remote.d.ts",
+          "default": "./dist/webapi/jwks/remote.js"
+        },
+        "./jwt/decrypt": {
+          "types": "./dist/types/jwt/decrypt.d.ts",
+          "default": "./dist/webapi/jwt/decrypt.js"
+        },
+        "./jwt/encrypt": {
+          "types": "./dist/types/jwt/encrypt.d.ts",
+          "default": "./dist/webapi/jwt/encrypt.js"
+        },
+        "./jwk/embedded": {
+          "types": "./dist/types/jwk/embedded.d.ts",
+          "default": "./dist/webapi/jwk/embedded.js"
+        },
+        "./package.json": "./package.json",
+        "./jwt/unsecured": {
+          "types": "./dist/types/jwt/unsecured.d.ts",
+          "default": "./dist/webapi/jwt/unsecured.js"
+        },
+        "./jwk/thumbprint": {
+          "types": "./dist/types/jwk/thumbprint.d.ts",
+          "default": "./dist/webapi/jwk/thumbprint.js"
+        },
+        "./jws/compact/sign": {
+          "types": "./dist/types/jws/compact/sign.d.ts",
+          "default": "./dist/webapi/jws/compact/sign.js"
+        },
+        "./jws/general/sign": {
+          "types": "./dist/types/jws/general/sign.d.ts",
+          "default": "./dist/webapi/jws/general/sign.js"
+        },
+        "./jws/compact/verify": {
+          "types": "./dist/types/jws/compact/verify.d.ts",
+          "default": "./dist/webapi/jws/compact/verify.js"
+        },
+        "./jws/flattened/sign": {
+          "types": "./dist/types/jws/flattened/sign.d.ts",
+          "default": "./dist/webapi/jws/flattened/sign.js"
+        },
+        "./jws/general/verify": {
+          "types": "./dist/types/jws/general/verify.d.ts",
+          "default": "./dist/webapi/jws/general/verify.js"
+        },
+        "./jwe/compact/decrypt": {
+          "types": "./dist/types/jwe/compact/decrypt.d.ts",
+          "default": "./dist/webapi/jwe/compact/decrypt.js"
+        },
+        "./jwe/compact/encrypt": {
+          "types": "./dist/types/jwe/compact/encrypt.d.ts",
+          "default": "./dist/webapi/jwe/compact/encrypt.js"
+        },
+        "./jwe/general/decrypt": {
+          "types": "./dist/types/jwe/general/decrypt.d.ts",
+          "default": "./dist/webapi/jwe/general/decrypt.js"
+        },
+        "./jwe/general/encrypt": {
+          "types": "./dist/types/jwe/general/encrypt.d.ts",
+          "default": "./dist/webapi/jwe/general/encrypt.js"
+        },
+        "./key/generate/secret": {
+          "types": "./dist/types/key/generate_secret.d.ts",
+          "default": "./dist/webapi/key/generate_secret.js"
+        },
+        "./jws/flattened/verify": {
+          "types": "./dist/types/jws/flattened/verify.d.ts",
+          "default": "./dist/webapi/jws/flattened/verify.js"
+        },
+        "./key/generate/keypair": {
+          "types": "./dist/types/key/generate_key_pair.d.ts",
+          "default": "./dist/webapi/key/generate_key_pair.js"
+        },
+        "./jwe/flattened/decrypt": {
+          "types": "./dist/types/jwe/flattened/decrypt.d.ts",
+          "default": "./dist/webapi/jwe/flattened/decrypt.js"
+        },
+        "./jwe/flattened/encrypt": {
+          "types": "./dist/types/jwe/flattened/encrypt.d.ts",
+          "default": "./dist/webapi/jwe/flattened/encrypt.js"
+        },
+        "./decode/protected_header": {
+          "types": "./dist/types/util/decode_protected_header.d.ts",
+          "default": "./dist/webapi/util/decode_protected_header.js"
+        }
+      },
+      "module": null,
+      "main": "./dist/webapi/index.js",
+      "unpackedBytes": 255996,
+      "tarball": "https://registry.npmjs.org/jose/-/jose-6.1.0.tgz",
+      "integrity": "sha512-TTQJyoEoKcC1lscpVDCSsVgYzUDg/0Bt3WE//WiTPK6uOCQC2KZS4MpugbMWt/zyjkopgZoXhZuCi00gLudfUA==",
+      "shasum": "96285365689d16f2845a353964d2284bf19f464c",
+      "selectedSource": "dist/webapi/index.js",
+      "selectedSourceBytes": 1738,
+      "selectedSourceSha256": "36168bc60c47cd0b545bde565568059c1bfc08b877bce128c32e1972aa4906fd",
+      "downloads": {
+        "url": "https://api.npmjs.org/downloads/point/last-week/jose",
+        "downloads": 224216336,
+        "start": "2026-11-21",
+        "end": "2026-11-27",
+        "package": "jose"
+      }
     }
   ]
 }

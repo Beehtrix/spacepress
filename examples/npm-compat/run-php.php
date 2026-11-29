@@ -6,5 +6,6 @@ require $output . '/plugins/spacepress-runtime/sp/bootstrap.php';
 $schema = require $output . '/plugins/spacepress-app-npm-compat/sp/app/schema.php';
 require $output . '/plugins/spacepress-app-npm-compat/sp/app/functions.php';
 $fn     = '\\SpacePressApp\\' . $schema['actions']['probe']['handler'];
-$result = $fn( new \SpacePress\JsObject(), new \SpacePress\JsObject( array( 'user' => null ) ) );
+$input  = isset( $argv[2] ) ? \SpacePress\Js::jsonParse( $argv[2] ) : new \SpacePress\JsObject();
+$result = $fn( $input, new \SpacePress\JsObject( array( 'user' => null ) ) );
 echo \SpacePress\Js::jsonStringify( $result ), "\n";

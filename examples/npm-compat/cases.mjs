@@ -1,3 +1,5 @@
+import { jose } from "./jose.mjs";
+
 // Calls stay in source form so both Node and SpacePress execute the same expressions.
 export const probes = [
   {
@@ -96,6 +98,7 @@ export const probes = [
     typedAdapter: "string-callbacks",
     body: `return {ascii: upper("Hello World"), empty: upper(""), unicode: upper("école 你好"), expansion: upper("Straße")};`,
   },
+  jose,
 ];
 
 export const popularCombined = {

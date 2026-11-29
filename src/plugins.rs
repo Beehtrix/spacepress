@@ -148,7 +148,7 @@ fn import_spans(program: &Program, module: usize) -> Vec<(String, Span)> {
             Stmt::ExportNames {
                 from: Some(from), span, ..
             }
-            | Stmt::ExportAll { from, span } => Some((from.clone(), *span)),
+            | Stmt::ExportAll { from, span, .. } => Some((from.clone(), *span)),
             _ => None,
         })
         .collect()

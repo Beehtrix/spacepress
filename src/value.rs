@@ -218,6 +218,8 @@ pub struct ClassValue {
     pub statics: IndexMap<String, Value>,
     /// The evaluated key of each `class.symbol_methods` entry, in the same order.
     pub symbol_keys: Vec<Rc<SymbolVal>>,
+    /// Computed instance field keys, evaluated when the class is defined.
+    pub symbol_field_keys: HashMap<Span, Rc<SymbolVal>>,
     /// `Object.defineProperty(C.prototype, symbol, { value })` run while the module was
     /// evaluated: (key, value, enumerable, writable, configurable), last definition wins.
     pub prototype_symbols: std::cell::RefCell<Vec<PrototypeSymbol>>,
@@ -586,6 +588,8 @@ impl ActionVal {
 pub struct Scope {
     pub exported: RefCell<HashSet<String>>,
     pub vars: RefCell<HashMap<String, Binding>>,
+    /// Seeds for request-local module bindings, shared by the emitter and effect analysis.
+    pub(crate) module_binding_cells: RefCell<HashMap<String, Option<Value>>>,
     pub parent: Option<Rc<Scope>>,
     pub module: usize,
 }
@@ -606,6 +610,7 @@ impl Scope {
         Rc::new(Scope {
             exported: RefCell::new(HashSet::new()),
             vars: RefCell::new(HashMap::new()),
+            module_binding_cells: RefCell::default(),
             parent,
             module,
         })
@@ -615,16 +620,21 @@ impl Scope {
         Rc::new(Self {
             exported: RefCell::new(self.exported.borrow().clone()),
             vars: RefCell::new(self.vars.borrow().clone()),
+            module_binding_cells: RefCell::default(),
             parent: self.parent.clone(),
             module: self.module,
         })
     }
 
     pub fn lookup(&self, name: &str) -> Option<Binding> {
+        self.lookup_with_scope(name).map(|(binding, _)| binding)
+    }
+
+    pub(crate) fn lookup_with_scope(&self, name: &str) -> Option<(Binding, &Self)> {
         if let Some(b) = self.vars.borrow().get(name) {
-            return Some(b.clone());
+            return Some((b.clone(), self));
         }
-        self.parent.as_ref().and_then(|p| p.lookup(name))
+        self.parent.as_ref().and_then(|p| p.lookup_with_scope(name))
     }
 
     pub fn is_module_scope(&self) -> bool {

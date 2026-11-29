@@ -198,6 +198,31 @@ fn validate_captured_data(v: &Value, span: Span, seen: &mut HashSet<usize>) -> R
     }
 }
 
+/// An unexported, build-initialized mutable binding in the caller's own JavaScript module.
+/// A stable seed object lets the emitter and effect analysis reuse the captured-data graph.
+fn module_binding_cell(name: &str, binding: &Binding, scope: &Scope, caller: usize) -> Option<Value> {
+    if scope.module != caller
+        || !binding.module_level
+        || !binding.mutable
+        || !binding.initialized
+        || scope.exported.borrow().contains(name)
+    {
+        return None;
+    }
+    scope
+        .module_binding_cells
+        .borrow_mut()
+        .entry(name.to_string())
+        .or_insert_with(|| {
+            validate_captured_data(&binding.value, Span::NONE, &mut HashSet::new()).ok()?;
+            Some(Value::null_prototype_object(IndexMap::from([(
+                name.to_string(),
+                binding.value.clone(),
+            )])))
+        })
+        .clone()
+}
+
 /// A build-time object or function that has no PHP form, so compiled code may only follow
 /// member chains through it: an object holding code (functions, classes, regexes, env tokens)
 /// or a function with own properties. Plain data keeps its runtime singleton.
@@ -366,6 +391,7 @@ struct BindingTypes {
 enum Resolved {
     Local(Local),
     Value(Value, Binding),
+    ModuleBinding(Value),
     Global(&'static str),
 }
 
@@ -799,10 +825,10 @@ impl<'a, 'p> Compiler<'a, 'p> {
         let list = calls.join(", ");
         let body = match kind {
             HookKind::BeforeCreate => format!(
-                "function {name}(\\SpacePress\\JsObject $data, $ctx) {{\n\tforeach ([{list}] as $hook) {{\n\t\t$result = $hook($data, $ctx);\n\t\tif ($result instanceof \\SpacePress\\JsObject) {{\n\t\t\t$data = $result;\n\t\t\t$ctx->p['data'] = $result;\n\t\t}}\n\t}}\n\treturn $data;\n}}\n\n"
+                "function {name}(\\SpacePress\\JsObject $data, $ctx) {{\n\tforeach ([{list}] as $hook) {{\n\t\t$result = $hook($data, $ctx);\n\t\tif ($result instanceof \\SpacePress\\JsObject) {{\n\t\t\t$data = $result;\n\t\t\t$ctx->write_data('data', $result);\n\t\t}}\n\t}}\n\treturn $data;\n}}\n\n"
             ),
             HookKind::BeforeUpdate => format!(
-                "function {name}(\\SpacePress\\JsObject $data, $existing, $ctx) {{\n\tforeach ([{list}] as $hook) {{\n\t\t$result = $hook($data, $existing, $ctx);\n\t\tif ($result instanceof \\SpacePress\\JsObject) {{\n\t\t\t$data = $result;\n\t\t\t$ctx->p['data'] = $result;\n\t\t}}\n\t}}\n\treturn $data;\n}}\n\n"
+                "function {name}(\\SpacePress\\JsObject $data, $existing, $ctx) {{\n\tforeach ([{list}] as $hook) {{\n\t\t$result = $hook($data, $existing, $ctx);\n\t\tif ($result instanceof \\SpacePress\\JsObject) {{\n\t\t\t$data = $result;\n\t\t\t$ctx->write_data('data', $result);\n\t\t}}\n\t}}\n\treturn $data;\n}}\n\n"
             ),
             _ => format!(
                 "function {name}(...$arguments) {{\n\tforeach ([{list}] as $hook) {{\n\t\t$hook(...$arguments);\n\t}}\n}}\n\n"
@@ -1833,7 +1859,12 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 let Pat::Id(name, _) = &p.pat else {
                     return err(p.span, "rest parameters need a plain name");
                 };
-                let php = self.declare_local(name, t, true, p.pat.span());
+                let local_type = if self.javascript_module(f.module) {
+                    Ty::Dynamic
+                } else {
+                    t
+                };
+                let php = self.declare_local(name, local_type, true, p.pat.span());
                 let rest = self.tmp_var();
                 params_php.push(format!("...{rest}"));
                 parameter_docs.push((
@@ -2114,13 +2145,20 @@ impl<'a, 'p> Compiler<'a, 'p> {
             }
             return Ok(Resolved::Local(l));
         }
-        if let Some(b) = fx.env.lookup(name) {
+        if let Some((b, scope)) = fx.env.lookup_with_scope(name) {
             if !b.initialized {
                 return err_help(
                     span,
                     format!("`{name}` isn't initialized"),
                     "initialize the lexical binding before reading or assigning it",
                 );
+            }
+            let module = fx.module;
+            if self.ev.program().modules[module].dynamic
+                && let Some(cell) = module_binding_cell(name, &b, scope, module)
+                && self.effects.module_binding_reassigned(&cell, name)
+            {
+                return Ok(Resolved::ModuleBinding(cell));
             }
             return Ok(Resolved::Value(b.value.clone(), b));
         }
@@ -4906,6 +4944,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 helper: None,
             }),
             Resolved::Value(v, b) => self.captured(n, v, &b, span),
+            Resolved::ModuleBinding(cell) => Ok(self.module_binding_place(n, &cell, span)?.read),
             Resolved::Global("NaN") => Ok(Out::atom("NAN", Ty::Num)),
             Resolved::Global("Infinity") => Ok(Out::atom("INF", Ty::Num)),
             Resolved::Global("Math") => Ok(Out::atom("\\SpacePress\\Js::dynamicNamespace('Math')", Ty::Dynamic)),
@@ -5504,6 +5543,9 @@ impl<'a, 'p> Compiler<'a, 'p> {
             let value = self.captured_data(&value)?;
             let _ = writeln!(body, "\t\t$value->{storage}[{key}] = {value};");
         }
+        if self.ev.is_module_namespace(value) {
+            body.push_str("\t\t$value->freeze();\n");
+        }
         body.push_str("\t}\n\treturn $value;\n}\n\n");
         self.output.push_str(&body);
         Ok(format!("\\SpacePressApp\\{name}()"))
@@ -5559,11 +5601,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 "call the method on a plain object",
             );
         };
-        if self
-            .ev
-            .namespace_imports
-            .contains(&(Rc::as_ptr(o) as *const () as usize))
-        {
+        if self.ev.is_module_namespace(value) {
             return Err(Diag::new(
                 span,
                 format!("SpacePress code doesn't support calling a function that reads `this` through the module namespace `{path}`"),
@@ -5918,7 +5956,12 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 let Pat::Id(name, _) = &p.pat else {
                     return err(p.span, "rest parameters need a plain name");
                 };
-                let php = self.declare_local(name, param_tys[i].clone(), true, p.pat.span());
+                let local_type = if self.javascript_module(f.module) {
+                    Ty::Dynamic
+                } else {
+                    param_tys[i].clone()
+                };
+                let php = self.declare_local(name, local_type, true, p.pat.span());
                 let rest = self.tmp_var();
                 params.push(format!("...{rest}"));
                 let _ = writeln!(body, "\t\t{php} = new \\SpacePress\\JsArray({rest});");
@@ -6650,13 +6693,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 }
             }
             CapturedPlace::Object { receiver, key } => format!("\\SpacePress\\Js::set({receiver}, {key}, {value})"),
-            CapturedPlace::NativeObject { receiver, key } => {
-                if statement {
-                    format!("{receiver}->p[{key}] = {value}")
-                } else {
-                    format!("({receiver}->p[{key}] = {value})")
-                }
-            }
+            CapturedPlace::NativeObject { receiver, key } => format!("{receiver}->write_data({key}, {value})"),
             CapturedPlace::Array { receiver, key } => format!("\\SpacePress\\Js::setAt({receiver}, {key}, {value})"),
             CapturedPlace::Dynamic { receiver, key } => {
                 format!("\\SpacePress\\Js::dynamicSet({receiver}, {key}, {value})")
@@ -6706,6 +6743,20 @@ impl<'a, 'p> Compiler<'a, 'p> {
         Ok(Out::new(Self::sequence(steps, result), Ty::Num))
     }
 
+    fn module_binding_place(&mut self, name: &str, cell: &Value, span: Span) -> Result<AssignmentPlace> {
+        // A function stored by an unrestricted handler was compiled with that handler's authority.
+        if self.fx().db_mode.is_restricted() {
+            return err_help(
+                span,
+                format!("access rules and email templates can't use mutable module binding `{name}`"),
+                "use a local variable",
+            );
+        }
+        self.writes(span, "uses mutable JavaScript module state");
+        let receiver = self.captured_data(cell)?;
+        Ok(self.javascript_place(Out::atom(receiver, Ty::Dynamic), Out::atom(php_str(name), Ty::Str)))
+    }
+
     fn place(&mut self, target: &Expr) -> Result<AssignmentPlace> {
         self.host_place(target)?;
         match &target.kind {
@@ -6720,6 +6771,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
                         read: Out::atom(l.php, l.ty),
                     })
                 }
+                Resolved::ModuleBinding(cell) => self.module_binding_place(n, &cell, target.span),
                 Resolved::Value(_, binding) if binding.mutable && binding.module_level => err_help(
                     target.span,
                     format!("hooks can't change `{n}`: it's a module-level `let`"),
@@ -7043,6 +7095,25 @@ impl<'a, 'p> Compiler<'a, 'p> {
         if let Some(out) = self.host_member(obj, prop, prop_span)? {
             return Ok(out);
         }
+        if let ExprKind::Member {
+            obj: ctor,
+            prop: prototype,
+            ..
+        } = &obj.kind
+            && prototype == "prototype"
+            && self.javascript_module(self.fx.as_ref().expect("fn").module)
+        {
+            // The Node 22 byte surface has no Uint8Array.prototype.toBase64.
+            if prop == "toBase64" && self.is_global(ctor, "Uint8Array") {
+                return Ok(Out::atom("\\SpacePress\\Js::undefined()", Ty::Undefined));
+            }
+            if prop == "has" && self.is_global(ctor, "Set") {
+                return Ok(Out::atom(
+                    "\\SpacePress\\Js::builtin_method_value('Set', 'has')",
+                    Ty::Dynamic,
+                ));
+            }
+        }
         let native_object = self.native_object_receiver(obj);
         // A local or parameter no assignment ever replaces, captures included.
         let stable_local = matches!(&obj.kind, ExprKind::Ident(name)
@@ -7068,6 +7139,15 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 ("Number", "MAX_SAFE_INTEGER") => Ok(Out::atom("9007199254740991", Ty::Num)),
                 ("Number", "MIN_SAFE_INTEGER") => Ok(Out::atom("-9007199254740991", Ty::Num)),
                 ("Number", "isFinite") => Ok(number_is_finite_function()),
+                ("String", "fromCharCode") if self.javascript_module(self.fx.as_ref().expect("fn").module) => {
+                    Ok(Out::atom(
+                        "\\SpacePress\\Js::builtin_method_value('String', 'fromCharCode', true)",
+                        Ty::Dynamic,
+                    ))
+                }
+                ("Object", "prototype") if self.javascript_module(self.fx.as_ref().expect("fn").module) => {
+                    Ok(Out::atom("\\SpacePress\\JsPrototype::object_prototype()", Ty::Dynamic))
+                }
                 ("globalThis", _) => match crate::eval::global_member(prop) {
                     crate::eval::GlobalMember::Absent => Ok(Out::atom("\\SpacePress\\Js::undefined()", Ty::Undefined)),
                     crate::eval::GlobalMember::Provided("NaN") => Ok(Out::atom("NAN", Ty::Num)),
@@ -8407,12 +8487,15 @@ impl<'a, 'p> Compiler<'a, 'p> {
                     Ty::Dynamic,
                 ));
             }
-            if !matches!(callee.kind, ExprKind::Ident(_)) {
+            if !matches!(&callee.kind, ExprKind::Ident(name) if self.scope_local(name).is_none()
+                && !matches!(self.resolve(name, callee.span), Ok(Resolved::ModuleBinding(_))))
+            {
                 let ctor = self.expr(callee)?;
                 if ctor.ty == Ty::Dynamic {
+                    self.class_access_guard(span)?;
                     let argv = self.javascript_args(args)?;
                     return Ok(Out::atom(
-                        format!("\\SpacePress\\Js::dynamicConstruct({}, {argv})", ctor.php),
+                        format!("\\SpacePress\\Js::construct_value({}, {argv})", ctor.php),
                         Ty::Dynamic,
                     ));
                 }
@@ -8921,6 +9004,14 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 "optional calls (`f?.()`) aren't supported in TypeScript code yet",
                 "check the function first: `if (f) f(...)`",
             );
+        }
+        // SpacePress always provides this Error static, and global Error properties are read-only.
+        if let ExprKind::Member { obj, prop, .. } = &callee.kind
+            && prop == "captureStackTrace"
+            && let ExprKind::Ident(name) = &obj.kind
+            && matches!(self.resolve(name, obj.span)?, Resolved::Global("Error"))
+        {
+            return self.static_call("Error", prop, args, span);
         }
         let f = self.tmp_var();
         let read = match &callee.kind {

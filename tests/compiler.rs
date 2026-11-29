@@ -2613,11 +2613,7 @@ fn compiled_php_matches_node_on_every_differential_case() {
             .unwrap()
     };
     assert!(body("nativeParameter").contains("$input->p['n'] ?? \\SpacePress\\Js::dataGet( $input, 'n' )"));
-    assert!(
-        body("nativeParameter")
-            .lines()
-            .any(|line| line.contains("->p[") && line.contains("] = "))
-    );
+    assert!(body("nativeParameter").contains("->write_data("));
     assert!(body("nativeMissing").contains("$input->p["));
     assert!(
         body("reboundParameter").contains("\\SpacePress\\Js::dataGet( $input, 'n' )")

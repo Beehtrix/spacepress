@@ -212,15 +212,12 @@ impl Lowerer {
                 });
             }
             a::Statement::ExportAllDeclaration(d) => {
-                if d.exported.is_some() {
-                    return self.unsupported(
-                        d.span,
-                        "`export * as name`",
-                        "import the module and re-export the names you need",
-                    );
+                if d.export_kind == a::ImportOrExportKind::Type {
+                    return Ok(());
                 }
                 out.push(Stmt::ExportAll {
                     from: self.utf8(d.source.value.as_str(), d.source.span)?,
+                    exported: d.exported.as_ref().map(|name| self.export_name(name)).transpose()?,
                     span: self.sp(d.span),
                 });
             }
@@ -747,6 +744,21 @@ impl Lowerer {
                     a::ClassElement::TSIndexSignature(_) if self.erase_types => {}
                     a::ClassElement::PropertyDefinition(p) => {
                         let Some(name) = self.class_member_name(&p.key) else {
+                            if p.computed
+                                && !p.r#static
+                                && p.decorators.is_empty()
+                                && !p.declare
+                                && let Some(key) = p.key.as_expression()
+                            {
+                                fields.push(ClassField {
+                                    key: ClassFieldKey::Symbol(self.expr(key)?),
+                                    is_static: false,
+                                    ann: self.annotation(p.type_annotation.as_ref())?,
+                                    init: p.value.as_ref().map(|e| self.expr(e)).transpose()?,
+                                    span: self.sp(p.span),
+                                });
+                                continue;
+                            }
                             return self.unsupported(p.span, "computed class fields", "use named fields");
                         };
                         let name = name?;
@@ -783,7 +795,7 @@ impl Lowerer {
                             );
                         }
                         fields.push(ClassField {
-                            name: name.to_string(),
+                            key: ClassFieldKey::Named(name),
                             is_static: p.r#static,
                             ann: self.annotation(p.type_annotation.as_ref())?,
                             init: p.value.as_ref().map(|e| self.expr(e)).transpose()?,
@@ -802,12 +814,8 @@ impl Lowerer {
                                 "use a symbol-keyed method or a named accessor",
                             );
                         }
-                        if type_only(m.value.type_parameters.is_some()) || m.value.params.rest.is_some() {
-                            return self.unsupported(
-                                m.span,
-                                "generic or rest class methods",
-                                "use explicitly typed ordinary parameters",
-                            );
+                        if type_only(m.value.type_parameters.is_some()) {
+                            return self.unsupported(m.span, "generic class methods", "use concrete parameter types");
                         }
                         if m.value
                             .params
@@ -873,12 +881,8 @@ impl Lowerer {
                             );
                         }
                         let accessor = matches!(m.kind, a::MethodDefinitionKind::Get | a::MethodDefinitionKind::Set);
-                        if type_only(m.value.type_parameters.is_some()) || m.value.params.rest.is_some() {
-                            return self.unsupported(
-                                m.span,
-                                "generic or rest class methods",
-                                "use explicitly typed ordinary parameters",
-                            );
+                        if type_only(m.value.type_parameters.is_some()) {
+                            return self.unsupported(m.span, "generic class methods", "use concrete parameter types");
                         }
                         self.super_call
                             .set(m.kind == a::MethodDefinitionKind::Constructor && base.is_some());
@@ -923,7 +927,7 @@ impl Lowerer {
                                     );
                                 }
                                 fields.push(ClassField {
-                                    name: i.name.to_string(),
+                                    key: ClassFieldKey::Named(i.name.to_string()),
                                     is_static: false,
                                     ann: self.annotation(p.type_annotation.as_ref())?,
                                     init: None,
@@ -1176,6 +1180,9 @@ impl Lowerer {
             });
         }
         if let Some(r) = &p.rest {
+            if !r.decorators.is_empty() {
+                return self.unsupported(r.span, "decorated rest parameters", "remove the parameter decorator");
+            }
             out.push(Param {
                 pat: self.pattern(&r.rest.argument)?,
                 ann: self.annotation(r.type_annotation.as_ref())?,

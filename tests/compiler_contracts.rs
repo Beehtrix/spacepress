@@ -1570,7 +1570,7 @@ fn classes_match_node_through_generated_php_and_wire_client_types() {
     let expected: Value = serde_json::from_slice(&node.stdout).unwrap();
     assert_eq!(expected["complete"], true);
     let cases = expected["cases"].as_object().unwrap();
-    assert_eq!(cases.len(), 5);
+    assert_eq!(cases.len(), 6);
     assert!(cases.values().all(|result| result.get("data").is_some()), "{expected}");
     let content = build_wp(tmp.path());
     let runtime = content.join("plugins/spacepress-runtime/sp/bootstrap.php");
@@ -1720,6 +1720,16 @@ fn private_names_accessors_and_imported_javascript_classes_match_node() {
 fn class_boundaries_refuse_unsupported_semantics_at_the_source() {
     for (declarations, handler, message) in [
         (
+            "class C { read(...values: number[]) { return values; } }",
+            "new C().read(1, 'wrong')",
+            "class argument is",
+        ),
+        (
+            "class C { static pair(...values: [number, string]) { return values; } }",
+            "C.pair(1)",
+            "wrong number of class arguments",
+        ),
+        (
             "class C { constructor(x: number|null) {} }",
             "new C() instanceof C",
             "wrong number of class arguments",
@@ -1838,6 +1848,202 @@ fn class_boundaries_refuse_unsupported_semantics_at_the_source() {
             .unwrap_or_else(|| panic!("expected {message}: {report}"));
         assert_eq!(diagnostic["location"]["file"], "spacepress.config.ts", "{report}");
         assert!(diagnostic["location"]["line"].as_u64().unwrap() >= 2);
+    }
+}
+
+#[test]
+fn dynamic_class_construction_is_refused_in_access_rules() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_app(
+        tmp.path().join("sp/helper.mjs"),
+        "class Check {}\nexport function allowed() { const Constructor = Check; new Constructor(); return true; }",
+    )
+    .unwrap();
+    write_app(
+        tmp.path().join("spacepress.config.ts"),
+        r#"import { defineConfig, table } from "spacepress";
+import { allowed } from "./sp/helper.mjs";
+export const records = table({}, { access: { read: () => allowed() === true } });
+export default defineConfig({});"#,
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(
+        report["diagnostics"].as_array().unwrap().iter().any(|diagnostic| {
+            diagnostic["message"] == "class construction and method calls are unsupported in access rules"
+                && diagnostic["location"]["file"] == "sp/helper.mjs"
+        }),
+        "{report}"
+    );
+}
+
+#[test]
+fn dynamic_class_construction_propagates_effects_to_typed_callers() {
+    for (helper, widens) in [
+        (
+            r#"
+class Constructor {}
+class Replace { constructor(value) { value.count = 'changed'; } }
+function make(Constructor, ...args) { return new Constructor(...args); }
+export function edit(value) { make(Replace, value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { edit(value) { value.count = 'changed'; } }
+function make(Constructor) { return new Constructor(); }
+export function edit(value) { make(Replace).edit(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { constructor(value) { if (value) value.count = 'changed'; } }
+export function edit(value) { const Ctor = new Replace().constructor; new Ctor(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { constructor(value) { value.count = 'changed'; } }
+export function edit(value) { const prototype = Replace.prototype; const Ctor = prototype.constructor; new Ctor(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { constructor(value) { value.count = 'changed'; } }
+const prototype = Replace.prototype;
+export function edit(value) { const { constructor: Make } = prototype; new Make(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { constructor(value) { if (value) value.count = 'changed'; } }
+export function edit(value) { new (Object.getPrototypeOf(new Replace()).constructor)(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Replace { constructor(value) { value.count = 'changed'; } }
+class Child extends Replace {}
+export function edit(value) { new (Object.getPrototypeOf(Child.prototype).constructor)(value); }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Keep {}
+class Replace { constructor(value) { value.count = 'changed'; } }
+export function edit(value) {
+    const holder = {Ctor: Keep};
+    const alias = holder;
+    alias.Ctor = Replace;
+    const Make = holder.Ctor;
+    new Make(value);
+}
+"#,
+            true,
+        ),
+        (
+            r#"
+class Keep {}
+class Replace { constructor(value) { value.count = 'changed'; } }
+export function edit(value) {
+    const holder = {Ctor: Keep, nested: {Ctor: Keep}};
+    const spread = {...holder};
+    const {...rest} = holder;
+    let assigned;
+    ({...assigned} = holder);
+    spread.Ctor = Replace;
+    rest.Ctor = Replace;
+    assigned.Ctor = Replace;
+    const Make = holder.Ctor;
+    new Make(value);
+}
+"#,
+            false,
+        ),
+        (
+            r#"
+class Keep {}
+class Replace { constructor(value) { value.count = 'changed'; } }
+export function edit(value) {
+    const holder = {nested: {Ctor: Keep}};
+    const spread = {...holder};
+    spread.nested.Ctor = Replace;
+    const Make = holder.nested.Ctor;
+    new Make(value);
+}
+"#,
+            true,
+        ),
+        (
+            r#"
+class Holder {}
+class Keep {}
+class Replace { constructor(value) { value.count = 'changed'; } }
+export function edit(value) {
+    const left = new Holder();
+    const right = new Holder();
+    left.Ctor = Keep;
+    right.Ctor = Replace;
+    const Make = left.Ctor;
+    new Make(value);
+}
+"#,
+            false,
+        ),
+        (
+            r#"
+const saved = {};
+class Base { selected = saved; }
+class Child extends Base {}
+function make(Constructor) { return new Constructor(); }
+export function edit(value) { saved.value = value; make(Child).selected.value.count = 'changed'; }
+"#,
+            true,
+        ),
+        (
+            r#"
+class Constructor { constructor(value) { value.count = 'changed'; } }
+class Keep {}
+function make(Constructor, value) { return new Constructor(value); }
+export function edit(value) { make(Keep, value); }
+"#,
+            false,
+        ),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        write_app(tmp.path().join("sp/helper.mjs"), helper).unwrap();
+        write_app(
+            tmp.path().join("spacepress.config.ts"),
+            r#"import { defineConfig, mutation } from 'spacepress';
+import { edit } from './sp/helper.mjs';
+export const probe = mutation({}, (): number => {
+    const value = { count: 1 };
+    edit(value);
+    return value.count + 2;
+});
+export default defineConfig({});"#,
+        )
+        .unwrap();
+        let (out, report) = checked(tmp.path());
+        assert_eq!(out.status.success(), !widens, "{helper}: {report}");
+        if widens {
+            assert!(
+                report["diagnostics"].as_array().unwrap().iter().any(|diagnostic| {
+                    diagnostic["message"]
+                        == "this returns a JavaScript value, but the function is declared to return number"
+                        && diagnostic["location"]["file"] == "spacepress.config.ts"
+                }),
+                "{helper}: {report}"
+            );
+        }
     }
 }
 
@@ -2347,7 +2553,13 @@ export function unmodeled() {
   const list = [1];
   return [() => Symbol.iterator in list, () => list[Symbol.iterator], () => Symbol.hasInstance in isObject].map((f) => { try { return f(); } catch (e) { return [e.name, e.message]; } });
 }
-class Holder {}
+class Holder {
+  [Symbol.asyncIterator];
+  before = "initial";
+  [LOCAL] = this.before;
+  after = this[LOCAL];
+  [BRAND] = null;
+}
 const class_instance = () => new Holder();
 export function probe() {
   const branded = brand({ code: "NotFound" });
@@ -2360,6 +2572,8 @@ export function probe() {
   const forIn = []; for (const key in wrapped) forIn.push(key);
   const fresh = Symbol("local");
   const list = [1];
+  const holder = class_instance();
+  holder[LOCAL] = "changed";
   return {
     typeofs: [typeof BRAND, typeof Symbol.iterator, typeof Symbol, typeof WeakMap, typeof globalThis.Symbol, typeof globalThis.window, typeof globalThis.Bun, typeof internals],
     identity: [BRAND === Symbol.for("files-sdk.FilesError"), LOCAL === fresh, LOCAL === local(), Symbol.keyFor(BRAND), Symbol.keyFor(LOCAL) === undefined, Symbol.iterator === Symbol.iterator, BRAND == Symbol.for("files-sdk.FilesError")],
@@ -2371,7 +2585,7 @@ export function probe() {
     errors: [attempt(() => internals.set("text", 1)), attempt(() => internals.set(undefined, 1)), attempt(() => seen.add(BRAND)), attempt(() => `${LOCAL}`), attempt(() => LOCAL + 1), attempt(() => +LOCAL), attempt(() => new WeakSet([1]))],
     detect: [globalThis.window === undefined, globalThis.Bun !== undefined],
     // A class prototype is modeled exactly, so a symbol it lacks is absent on an instance.
-    classes: [class_instance()[BRAND] === undefined, BRAND in class_instance(), Symbol.iterator in class_instance()],
+    classes: [holder[BRAND], BRAND in holder, Symbol.iterator in holder, Object.hasOwn(holder, Symbol.asyncIterator), holder[Symbol.asyncIterator] === undefined, holder[LOCAL], holder.after, Object.keys(holder)],
     operators: [BRAND in branded, BRAND in plain, LOCAL in wrapped, LOCAL in copy, "code" in branded, BRAND in list, list[BRAND] === undefined, attempt(() => delete branded[BRAND]), delete copy[LOCAL], LOCAL in copy, delete plain[BRAND], attempt(() => BRAND in "text")],
   };
 }
@@ -4407,6 +4621,46 @@ fn host_platform_is_read_on_the_server_not_the_build_machine() {
     }
 }
 
+#[test]
+fn imported_javascript_navigator_user_agent_identifies_spacepress() {
+    let project = tempfile::tempdir().unwrap();
+    write_app(
+        project.path().join("sp/agent.mjs"),
+        r#"
+const build = [navigator.userAgent, navigator.userAgent?.startsWith?.('Mozilla/5.0 ')];
+export function read() {
+  return [build, navigator.userAgent, navigator.userAgent?.startsWith?.('Space')];
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        project.path().join("spacepress.config.ts"),
+        r#"
+import { defineConfig, mutation } from 'spacepress';
+import { read } from './sp/agent.mjs';
+export const probe = mutation({}, () => read());
+export default defineConfig({ name: 'navigator-user-agent' });
+"#,
+    )
+    .unwrap();
+    let content = build_wp(project.path());
+    let result = php(
+        r#"
+require $argv[1];
+$schema = require $argv[2] . '/schema.php';
+require $argv[2] . '/functions.php';
+$fn = '\\SpacePressApp\\' . $schema['actions']['probe']['handler'];
+echo \SpacePress\Js::jsonStringify($fn());
+"#,
+        &[
+            &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
+            &content.join("plugins/spacepress-app-navigator-user-agent/sp/app"),
+        ],
+    );
+    assert_eq!(result, json!([["SpacePress", false], "SpacePress", true]));
+}
+
 /// Twelve objects that point at each other through six fields, then twelve member writes through
 /// them. Every write reaches every object below every short field path, and alias expansion
 /// within one pass once grew an event's place set to millions of places before the end-of-pass
@@ -4706,6 +4960,293 @@ fn language_construct_type_rules() {
             }
         }
     }
+}
+
+#[test]
+fn imported_javascript_module_bindings_are_request_local() {
+    let tmp = tempfile::tempdir().unwrap();
+    let module = tmp.path().join("sp/state.mjs");
+    write_app(
+        &module,
+        r#"
+let count = 2;
+let cache;
+let box = { value: 'initial' };
+let callback;
+
+export function update() {
+  const before = count++;
+  cache ||= new WeakMap();
+  const key = {};
+  cache.set(key, count);
+  const previous = box.value;
+  box = { value: 'updated' };
+  callback = () => cache.get(key);
+  return [before, previous, callback()];
+}
+
+export function read() {
+  return [count, typeof cache, box.value, callback?.()];
+}
+"#,
+    )
+    .unwrap();
+    let config = tmp.path().join("spacepress.config.ts");
+    let app = r#"
+import { defineConfig, mutation } from 'spacepress';
+import { read, update } from './sp/state.mjs';
+export const inspect = mutation({}, () => read());
+export const change = mutation({}, () => update());
+export default defineConfig({ name: 'module-state' });
+"#;
+    std::fs::write(&config, app).unwrap();
+    let node = Command::new("node")
+        .current_dir(tmp.path())
+        .args([
+            "--input-type=module",
+            "-e",
+            "import {read, update} from './sp/state.mjs'; process.stdout.write(JSON.stringify([read(), update(), read(), update(), read()]));",
+        ])
+        .output()
+        .unwrap();
+    assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+    let expected: Value = serde_json::from_slice(&node.stdout).unwrap();
+    let content = build_wp(tmp.path());
+    let runtime = content.join("plugins/spacepress-runtime/sp/bootstrap.php");
+    let app = content.join("plugins/spacepress-app-module-state/sp/app");
+    let request = r#"
+require $argv[1];
+$schema = require $argv[2] . '/schema.php';
+require $argv[2] . '/functions.php';
+$result = [];
+foreach (['inspect', 'change', 'inspect', 'change', 'inspect'] as $key) {
+  $fn = '\\SpacePressApp\\' . $schema['actions'][$key]['handler'];
+  $result[] = $fn(new \SpacePress\JsObject(), new \SpacePress\JsObject());
+}
+echo \SpacePress\Js::jsonStringify($result);
+"#;
+    let first_request = php(request, &[&runtime, &app]);
+    let second_request = php(request, &[&runtime, &app]);
+    assert_eq!(first_request, expected);
+    assert_eq!(second_request, expected);
+
+    write_app(
+        &module,
+        r#"
+let saved;
+export function save(value) { saved = value; }
+export function replace() { saved.count = 'changed'; }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        r#"
+import { defineConfig, mutation } from 'spacepress';
+import { save, replace } from './sp/state.mjs';
+export const probe = mutation({}, (): number => {
+  const value = { count: 1 };
+  save(value);
+  replace();
+  return value.count + 2;
+});
+export default defineConfig({});
+"#,
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert_eq!(
+        report["diagnostics"][0]["message"],
+        "this returns a JavaScript value, but the function is declared to return number",
+        "{report}"
+    );
+
+    write_app(
+        &module,
+        r#"
+let callback;
+export function save() { callback = () => true; }
+export function canRead() { return callback?.() === true; }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        r#"
+import { defineConfig, mutation, table, text } from 'spacepress';
+import { save, canRead } from './sp/state.mjs';
+export const probe = mutation({}, () => save());
+export const notes = table({ title: text() }, { access: { read: () => canRead() === true } });
+export default defineConfig({});
+"#,
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert_eq!(
+        report["diagnostics"][0]["message"],
+        "access rules and email templates can't use mutable module binding `callback`",
+        "{report}"
+    );
+
+    write_app(
+        &module,
+        r#"
+let saved;
+export function store(callback) { saved = callback; }
+export function read() { return saved?.(); }
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        &config,
+        r#"
+import { defineConfig, mutation, query } from 'spacepress';
+import { update_option } from 'spacepress/server/wp';
+import { store, read } from './sp/state.mjs';
+export const save = mutation({}, () => store(() => update_option('example', 1)));
+export const readStored = query({}, () => read());
+export default defineConfig({});
+"#,
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(
+        report["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("is a query, so it can't write: this uses mutable JavaScript module state"),
+        "{report}"
+    );
+
+    write_app(&module, "let stable = 1; export function read() { return stable; }").unwrap();
+    std::fs::write(
+        &config,
+        r#"
+import { defineConfig, query } from 'spacepress';
+import { read } from './sp/state.mjs';
+export const readStable = query({}, () => read());
+export default defineConfig({});
+"#,
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert_eq!(out.status.code(), Some(0), "{report}");
+
+    write_app(
+        &module,
+        "let counter = 0; export { counter as live }; export function update() { return ++counter; }",
+    )
+    .unwrap();
+    for (imports, declarations, body, message) in [
+        (
+            "import { update } from './sp/state.mjs';",
+            "",
+            "update()",
+            "hooks can't change",
+        ),
+        ("", "let counter = 0;", "++counter", "hooks can't change"),
+        ("", "let counter = 0;", "counter", "hooks can't read"),
+    ] {
+        std::fs::write(
+            &config,
+            format!(
+                "import {{ defineConfig, mutation }} from 'spacepress';\n{imports}\n{declarations}\nexport const change = mutation({{}}, () => {body});\nexport default defineConfig({{}});"
+            ),
+        )
+        .unwrap();
+        let (out, report) = checked(tmp.path());
+        assert_eq!(out.status.code(), Some(1), "{report}");
+        assert!(
+            report["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["message"].as_str().unwrap().contains(message)),
+            "{report}"
+        );
+    }
+}
+
+#[test]
+fn namespace_reexports_preserve_the_source_namespace() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_app(
+        tmp.path().join("sp/api.mjs"),
+        "export const double = (value) => value * 2; export default 'api';",
+    )
+    .unwrap();
+    write_app(
+        tmp.path().join("sp/conflict.ts"),
+        "export const api: number = 0; export const count: number = 21;",
+    )
+    .unwrap();
+    write_app(
+        tmp.path().join("sp/barrel.ts"),
+        r#"
+export * from './conflict.ts';
+export * as api from './api.mjs';
+export * as values from './conflict.ts';
+export type * as types from './uninstalled-types';
+"#,
+    )
+    .unwrap();
+    write_app(
+        tmp.path().join("sp/namespace-probe.mjs"),
+        r#"
+export function probeValues(values) {
+    let result = "";
+    try { values.count = 0; } catch (error) { result = error.name; }
+    return [values.count, result];
+}
+"#,
+    )
+    .unwrap();
+    let config = r#"
+import { defineConfig, mutation } from 'spacepress';
+import * as direct from './sp/api.mjs';
+import { api, count, values } from './sp/barrel.ts';
+import { probeValues } from './sp/namespace-probe.mjs';
+const shared = direct === api;
+const descriptor = Object.getOwnPropertyDescriptor(values, 'count');
+if (descriptor.configurable) delete values.count;
+const attributes = [descriptor.value, descriptor.writable, descriptor.enumerable, descriptor.configurable];
+export const probe = mutation({}, () => [shared, api.default, api.double(count), probeValues(values), attributes]);
+export default defineConfig({ name: 'namespace-reexport' });
+"#;
+    std::fs::write(tmp.path().join("spacepress.config.ts"), config).unwrap();
+    let content = build_wp(tmp.path());
+    let actual = php(
+        r#"
+require $argv[1];
+$schema = require $argv[2] . '/schema.php';
+require $argv[2] . '/functions.php';
+$fn = '\\SpacePressApp\\' . $schema['actions']['probe']['handler'];
+echo \SpacePress\Js::jsonStringify($fn(new \SpacePress\JsObject(), new \SpacePress\JsObject()));
+"#,
+        &[
+            &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
+            &content.join("plugins/spacepress-app-namespace-reexport/sp/app"),
+        ],
+    );
+    assert_eq!(
+        actual,
+        json!([true, "api", 42, [21, "TypeError"], [21, true, true, false]])
+    );
+
+    std::fs::write(
+        tmp.path().join("spacepress.config.ts"),
+        format!("{config}\nvalues.count = 0;"),
+    )
+    .unwrap();
+    let (out, report) = checked(tmp.path());
+    assert!(!out.status.success(), "{report}");
+    assert!(
+        report.to_string().contains("module namespace properties are read-only"),
+        "{report}"
+    );
 }
 
 #[test]

@@ -23,6 +23,15 @@ class ClassDouble extends ClassCounter {
   inc(n: number): number { return super.inc(n * 2); }
   static bump(): number { return super.bump() + 10; }
 }
+class ClassRest {
+  values: number[] = [];
+  constructor(...values: number[]) { this.values = values; }
+  collect(first: number, ...more: number[]): number[] { return [first, ...this.values, ...more]; }
+  static pair(...values: [number, string]): [number, string] { return values; }
+}
+class ClassRestChild extends ClassRest {
+  collect(first: number, ...more: number[]): number[] { return super.collect(first, more.length); }
+}
 class ClassDefault extends ClassDouble {}
 function classAsBase(value: ClassCounter): number { return value.inc(1); }
 class ClassEffects {
@@ -93,5 +102,10 @@ export const classesEffects = run(() => {
 export const classesDefaultOrder = run(() => new ClassDefaultOrder());
 
 export const classesBaseArgument = run(() => classAsBase(new ClassDouble("base argument")));
+
+export const classesRest = run(() => [
+  new ClassRest().collect(1), new ClassRest(2, 3).collect(1, 4, 5),
+  new ClassRestChild(2, 3).collect(1, 4, 5), ClassRest.pair(1, "two"),
+]);
 
 export default defineConfig({ name: "class-tests" });

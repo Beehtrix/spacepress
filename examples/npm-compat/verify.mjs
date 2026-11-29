@@ -61,9 +61,9 @@ function typedSource(probe, source) {
 const importLine = (entry, specifier) =>
   `import ${entry.named ? "{" + entry.binding + "}" : entry.binding} from ${JSON.stringify(specifier)};`;
 // Each case builds this app and runs only its action in PHP: no admin plugin to write and zip.
-const config = `import {defineConfig, query} from "spacepress";
-import {run} from "./sp/run";
-export const probe = query({ access: "anyone" }, () => run());
+const config = (handler, action = "query", specifier = "./sp/run") => `import {defineConfig, ${action}} from "spacepress";
+import {run} from ${JSON.stringify(specifier)};
+export const probe = ${action}({ access: "anyone" }, ${handler});
 export default defineConfig({name: "npm-compat", admin: false});
 `;
 if (!options.isolated) await rm(work, { recursive: true, force: true });
@@ -89,9 +89,11 @@ for (const probe of probes) {
     sourceBytes: Buffer.byteLength(source),
     sourceSha256: hash(source),
     adaptation:
-      probe.format === "esm"
-        ? "copied source bytes unchanged"
-        : "module.exports → export default only; algorithm unchanged",
+      probe.bareOnly
+        ? "imported installed package unchanged"
+        : probe.format === "esm"
+          ? "copied source bytes unchanged"
+          : "module.exports → export default only; algorithm unchanged",
   });
 }
 const selected = [...probes, combined, popularCombined, applicationCombined].filter(probe => !options.only || options.only.includes(probe.name));
@@ -108,11 +110,15 @@ for (const probe of selected) {
     .join("\n");
   const fixtureImport = probe.fixture ? `import {fixture} from "./fixture.mjs";\n` : "";
   if (probe.fixture) await writeFile(path.join(oracleDirectory, "fixture.mjs"), probe.fixture);
-  const functionSource = fixtureImport + `export function run() { ${probe.body} }\n`;
-  await writeFile(path.join(oracleDirectory, "oracle.mjs"), bareImports + "\n" + functionSource);
+  const functionSource = (typeAnnotation = "") => fixtureImport + (probe.inputType
+    ? `export async function run(input${typeAnnotation}) { ${probe.body} }\n`
+    : `export function run() { ${probe.body} }\n`);
+  const oracleBindings = probe.prepare ? `export { ${probe.binding} };\n` : "";
+  await writeFile(path.join(oracleDirectory, "oracle.mjs"), bareImports + "\n" + oracleBindings + functionSource());
   const oracle = await import(pathToFileURL(path.join(oracleDirectory, "oracle.mjs")).href);
-  result.oracle = JSON.parse(JSON.stringify(await oracle.run()));
-  for (const mode of [
+  const { input, compare = assert.deepEqual } = (await probe.prepare?.(oracle)) ?? {};
+  result.oracle = JSON.parse(JSON.stringify(await oracle.run(input)));
+  for (const mode of probe.bareOnly ? ["bare"] : [
     "bare",
     "source",
     ...(libraries.some((entry) => entry.typedAdapter) ? ["typed-source", "typed-installed"] : []),
@@ -122,9 +128,17 @@ for (const probe of selected) {
     const app = path.join(directory, "sp");
     await mkdir(app, { recursive: true });
     if (probe.fixture) await writeFile(path.join(app, "fixture.mjs"), probe.fixture);
-    await writeFile(path.join(directory, "spacepress.config.ts"), config);
+    const handler = probe.inputType
+      ? `async (input: ${probe.inputType}) => await run(input)`
+      : "() => run()";
+    const specifier = probe.javascript ? "./sp/run.mjs" : undefined;
+    await writeFile(path.join(directory, "spacepress.config.ts"), config(handler, probe.action, specifier));
     const imports = [];
     for (const entry of libraries) {
+      if (mode === "bare") {
+        imports.push(importLine(entry, entry.specifier ?? entry.name));
+        continue;
+      }
       const source = await readFile(
         path.join(modules, entry.name, entry.entry),
         "utf8",
@@ -136,7 +150,7 @@ for (const probe of selected) {
         path.join(app, filename),
         mode.startsWith("typed-") ? typedSource(entry, adapted) : adapted,
       );
-      let specifier = mode === "bare" ? (entry.specifier ?? entry.name) : "./" + filename;
+      let specifier = "./" + filename;
       if (mode === "typed-installed") {
         const packageName =
           "@spacepress-npm-compat/" + entry.name.replaceAll("/", "-").replaceAll("@", "");
@@ -156,7 +170,9 @@ for (const probe of selected) {
       }
       imports.push(importLine(entry, specifier));
     }
-    await writeFile(path.join(app, "run.ts"), imports.join("\n") + "\n" + functionSource);
+    const typeAnnotation = probe.inputType && !probe.javascript ? `: ${probe.inputType}` : "";
+    const runFile = probe.javascript ? "run.mjs" : "run.ts";
+    await writeFile(path.join(app, runFile), imports.join("\n") + "\n" + functionSource(typeAnnotation));
     const checked = run(first, ["check", directory, "--json"]);
     const route = {
       mode,
@@ -176,10 +192,12 @@ for (const probe of selected) {
       const output = path.join(directory, `out-${mode}`);
       route.build = run(first, ["build", directory, "--out", output]);
       if (route.build.status === 0) {
-        route.php = run("php", [path.join(root, "run-php.php"), output]);
+        const phpArgs = [path.join(root, "run-php.php"), output];
+        if (input !== undefined) phpArgs.push(JSON.stringify(input));
+        route.php = run("php", phpArgs);
         if (route.php.status === 0) {
           try {
-            assert.deepEqual(JSON.parse(route.php.stdout), result.oracle);
+            await compare(JSON.parse(route.php.stdout), result.oracle);
             route.status = "pass";
           } catch (error) {
             route.status = "mismatch";
@@ -206,6 +224,7 @@ for (const probe of selected) {
     result.routes.push(route);
     const diagnostic =
       route.diagnostic?.diagnostics?.[0]?.message ??
+      route.mismatch ??
       route.php?.stderr ??
       route.build?.stderr ??
       checked.stderr;
