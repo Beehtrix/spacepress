@@ -57,10 +57,6 @@ Module results are checked JavaScript values. Use a scalar assertion such as `as
 
 RSA-PSS and OAEP digests other than SHA-1 require PHP 8.5. The compatibility reference lists the supported operations, input limits, and differences from Node. [Tested compiler compatibility](/docs/reference/language-support#node-modules)
 
-<Note title="action() and jobs are gone">
-`action()` is refused: use `query()` when the function only reads and `mutation()` when it writes. `import { jobs } from "spacepress"` is refused too: queue a job through its own export, as below.
-</Note>
-
 ## Background jobs
 
 Export `job(options, handler)` and queue it with `theJob.enqueue(input, { delay, key })`:
