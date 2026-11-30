@@ -1422,6 +1422,214 @@ $parentCycle = \SpacePress\Sync\Seed::run( $wp->plugin(), $seedDir );
 eq( 'ordinary parent reference cycles resolve existing targets', $parentCycle['seedNodes']['updated'], 2 );
 eq( 'ordinary parent reference cycles store both target identities', array( $db->findFirst( 'seedNodes', array( 'where' => array( 'id' => $nodes[0]['id'] ) ) )['parent'], $db->findFirst( 'seedNodes', array( 'where' => array( 'id' => $nodes[1]['id'] ) ) )['parent'] ), array( $nodes[1]['id'], $nodes[0]['id'] ) );
 eq( 'repeating an ordinary parent cycle seed is unchanged', \SpacePress\Sync\Seed::run( $wp->plugin(), $seedDir )['seedNodes']['unchanged'], 2 );
+// ---------------------------------------------------------------- per-collection seed receipts
+// A build's seed (remember: true) skips a collection whose file, schema, referenced seed files and
+// runtime match what this database last seeded, without reading the file or looking up a record.
+$receiptDir    = sys_get_temp_dir() . '/sp-seed-receipts-' . bin2hex( random_bytes( 4 ) );
+$receiptOption = 'sp_notes_seed_collections';
+mkdir( $receiptDir );
+delete_option( $receiptOption );
+$writeReceiptSeed = static function ( string $name, array $records ) use ( $receiptDir ): void {
+	file_put_contents(
+		$receiptDir . '/' . $name . '.json',
+		wp_json_encode(
+			array(
+				'collection' => $name,
+				'format'     => 'json',
+				'records'    => $records,
+			)
+		)
+	);
+};
+$rAuthor  = \SpacePress\Sync\Uid::mint();
+$rArticle = \SpacePress\Sync\Uid::mint();
+$rNode    = \SpacePress\Sync\Uid::mint();
+$writeReceiptSeed(
+	'seedAuthors',
+	array(
+		array(
+			'uid'    => $rAuthor,
+			'fields' => array(
+				'name' => 'Receipt author',
+				'peer' => $rArticle,
+			),
+		),
+	)
+);
+$writeReceiptSeed(
+	'seedArticles',
+	array(
+		array(
+			'uid'    => $rArticle,
+			'fields' => array( 'name' => 'Receipt article' ),
+		),
+	)
+);
+// A compiled PHP seed file that counts how often it is read.
+file_put_contents(
+	$receiptDir . '/seedNodes.php',
+	'<?php $GLOBALS[\'spSeedNodeReads\'] = ( $GLOBALS[\'spSeedNodeReads\'] ?? 0 ) + 1; return ' . var_export(
+		array(
+			'collection' => 'seedNodes',
+			'format'     => 'json',
+			'records'    => array(
+				array(
+					'uid'    => $rNode,
+					'fields' => array( 'name' => 'Receipt node' ),
+				),
+			),
+		),
+		true
+	) . ';'
+);
+$nodeReads  = static fn (): int => $GLOBALS['spSeedNodeReads'] ?? 0;
+$remembered = static fn () => \SpacePress\Sync\Seed::run( $wp->plugin(), $receiptDir, remember: true );
+$names      = static fn ( string $collection, string $uid ) => $db->findFirst( $collection, array( 'where' => array( 'uid' => $uid ) ) )['name'] ?? null;
+$tamper     = static fn ( string $collection, string $uid ) => $db->update( $collection, array( 'name' => 'Edited on the site' ), array( 'uid' => $uid ) );
+$counts     = static fn ( array $receipt, string $collection ) => array_filter( $receipt[ $collection ] ?? array() );
+$lockChecks = array();
+$probeLock  = static function ( string $option ) use ( $wp, $receiptOption, &$lockChecks ): void {
+	if ( $option !== $receiptOption ) {
+		return;
+	}
+	try {
+		\SpacePress\Wp\Migrator::locked( $wp->plugin()->connection(), 'seed', static fn () => null, 0 );
+		$lockChecks[] = false;
+	} catch ( \SpacePress\Wp\LockBusy ) {
+		$lockChecks[] = true;
+	}
+};
+add_action( 'added_option', $probeLock );
+$firstRun   = $remembered();
+remove_action( 'added_option', $probeLock );
+eq( 'a remembered seed saves its receipt under the seed lock', $lockChecks, array( true ) );
+eq( 'a remembered seed creates every collection', array( $counts( $firstRun, 'seedAuthors' ), $counts( $firstRun, 'seedArticles' ), $counts( $firstRun, 'seedNodes' ) ), array( array( 'created' => 1 ), array( 'created' => 1 ), array( 'created' => 1 ) ) );
+eq( 'and keeps one receipt per committed collection', array_keys( get_option( $receiptOption )['collections'] ?? array() ), array( 'seedArticles', 'seedAuthors', 'seedNodes' ) );
+// A row edited on the site would be put back by a record-by-record run of these non-editor
+// collections; an unchanged collection is skipped instead, so the edit stays.
+$tamper( 'seedAuthors', $rAuthor );
+$tamper( 'seedNodes', $rNode );
+$readsBefore = $nodeReads();
+$repeat      = $remembered();
+eq(
+	'an unchanged repeat reports the collection unchanged in the receipt shape',
+	$repeat['seedAuthors'],
+	array(
+		'created'          => 0,
+		'unchanged'        => 1,
+		'skipped_existing' => 0,
+		'updated'          => 0,
+		'trashed_skipped'  => 0,
+	)
+);
+eq( 'without reading the unchanged seed file', $nodeReads(), $readsBefore );
+eq( 'or looking up a single record', array( $names( 'seedAuthors', $rAuthor ), $names( 'seedNodes', $rNode ) ), array( 'Edited on the site', 'Edited on the site' ) );
+// An explicit `wp spacepress seed --records` run keeps comparing every record.
+$explicit = \SpacePress\Sync\Seed::run( $wp->plugin(), $receiptDir );
+eq( 'a seed run without receipts still compares every record', array( $counts( $explicit, 'seedAuthors' ), $counts( $explicit, 'seedNodes' ) ), array( array( 'updated' => 1 ), array( 'updated' => 1 ) ) );
+eq( 'and restores the seeded values', array( $names( 'seedAuthors', $rAuthor ), $names( 'seedNodes', $rNode ) ), array( 'Receipt author', 'Receipt node' ) );
+// A changed managed runtime reprocesses byte-identical seed files.
+$tamper( 'seedNodes', $rNode );
+$readsBefore = $nodeReads();
+$newRuntime  = \SpacePress\Sync\Seed::run( $wp->plugin(), $receiptDir, remember: true, runtime: 'next-runtime' );
+eq( 'a different runtime reapplies the same seed', array( $counts( $newRuntime, 'seedNodes' ), $nodeReads(), $names( 'seedNodes', $rNode ) ), array( array( 'updated' => 1 ), $readsBefore + 1, 'Receipt node' ) );
+$remembered();
+// A changed collection runs record by record again, and so does every collection that references
+// it (their references resolve to its records); an unrelated collection stays skipped.
+$tamper( 'seedAuthors', $rAuthor );
+$tamper( 'seedNodes', $rNode );
+$writeReceiptSeed(
+	'seedArticles',
+	array(
+		array(
+			'uid'    => $rArticle,
+			'fields' => array( 'name' => 'Receipt article, renamed' ),
+		),
+	)
+);
+$changed = $remembered();
+eq( 'a changed collection keeps the per-record comparison', $counts( $changed, 'seedArticles' ), array( 'updated' => 1 ) );
+eq( 'a collection referencing it runs again', array( $counts( $changed, 'seedAuthors' ), $names( 'seedAuthors', $rAuthor ) ), array( array( 'updated' => 1 ), 'Receipt author' ) );
+eq( 'an unrelated unchanged collection is still skipped', array( $counts( $changed, 'seedNodes' ), $names( 'seedNodes', $rNode ) ), array( array( 'unchanged' => 1 ), 'Edited on the site' ) );
+// A copied options table can retain the database name and table prefix while moving to a new file.
+$keptReceipt     = get_option( $receiptOption );
+$copied          = $keptReceipt;
+$prefix          = $wp->plugin()->connection()->prefix();
+$copied['scope'] = hash( 'sha256', implode( "\0", array( 'sqlite', DB_PATH . '.copy', DB_NAME, $prefix ) ) );
+eq( 'the receipt scope includes this SQLite database file', $keptReceipt['scope'], hash( 'sha256', implode( "\0", array( 'sqlite', DB_PATH, DB_NAME, $prefix ) ) ) );
+update_option( $receiptOption, $copied, false );
+$otherScope = $remembered();
+eq( 'a receipt from another database scope is not reused', array( $counts( $otherScope, 'seedNodes' ), $names( 'seedNodes', $rNode ) ), array( array( 'updated' => 1 ), 'Receipt node' ) );
+eq( 'and this database writes its own scope', get_option( $receiptOption )['scope'] ?? null, $keptReceipt['scope'] );
+// A dry run neither skips nor remembers.
+delete_option( $receiptOption );
+$dryRun = \SpacePress\Sync\Seed::run( $wp->plugin(), $receiptDir, true, remember: true );
+eq( 'a dry run compares every record', $counts( $dryRun, 'seedNodes' ), array( 'unchanged' => 1 ) );
+eq( 'a dry run records no receipt', get_option( $receiptOption ), false );
+$remembered();
+// A collection that fails rolls back and keeps the receipt it had.
+$before = get_option( $receiptOption )['collections'];
+$writeReceiptSeed(
+	'seedArticles',
+	array(
+		array(
+			'uid'    => $rArticle,
+			'fields' => array(
+				'name' => 'Receipt article',
+				'peer' => \SpacePress\Sync\Uid::mint(),
+			),
+		),
+	)
+);
+problem( 'a remembered seed still refuses a missing reference', $remembered, 422, 'sync_missing_reference', '/fields/peer' );
+eq( 'a failed collection records no receipt for itself', get_option( $receiptOption )['collections'], $before );
+eq( 'and writes nothing', $names( 'seedArticles', $rArticle ), 'Receipt article, renamed' );
+// A second file for a remembered collection is refused when read, never replayed.
+$writeReceiptSeed(
+	'seedArticles',
+	array(
+		array(
+			'uid'    => $rArticle,
+			'fields' => array( 'name' => 'Receipt article, renamed' ),
+		),
+	)
+);
+$remembered();
+$writeReceiptSeed( 'seedNodes', array() );
+$readsBefore = $nodeReads();
+problem( 'two files for one remembered collection are refused', $remembered, 422, 'invalid_input', '/collection' );
+eq( 'after reading them rather than replaying a receipt', $nodeReads(), $readsBefore + 1 );
+unlink( $receiptDir . '/seedNodes.json' );
+// Records imported by hand may differ from the build's seed: the next build compares them all.
+$remembered();
+if ( ! class_exists( 'WP_CLI' ) ) {
+	$wp->wpCli( array( 'help' ) ); // Defines the recording WP_CLI stand-in.
+}
+add_action( 'deleted_option', $probeLock );
+$cliExit = \SpacePress\Sync\Seed::wpCli( $wp->plugin(), array( 'seed' ), array( 'records' => $receiptDir ) );
+remove_action( 'deleted_option', $probeLock );
+eq( 'a manual import clears receipts under the same seed lock', $lockChecks, array( true, true ) );
+eq( 'an explicit seed import forgets the receipts', array( $cliExit, get_option( $receiptOption ) ), array( 0, false ) );
+$remembered();
+$articleFile = $receiptDir . '/seedArticles.json';
+$nodeFile    = $receiptDir . '/seedNodes.php';
+$articleSeed = file_get_contents( $articleFile );
+$nodeSeed    = file_get_contents( $nodeFile );
+$writeReceiptSeed( 'seedArticles', array( array( 'uid' => $rArticle, 'fields' => array( 'name' => 'Manual import' ) ) ) );
+file_put_contents( $nodeFile, '<?php return array();' );
+$cliExit = \SpacePress\Sync\Seed::wpCli( $wp->plugin(), array( 'seed' ), array( 'records' => $receiptDir ) );
+eq( 'a later failure leaves the earlier manual import committed without a stale receipt', array( $cliExit, $names( 'seedArticles', $rArticle ), get_option( $receiptOption ) ), array( 1, 'Manual import', false ) );
+file_put_contents( $articleFile, $articleSeed );
+file_put_contents( $nodeFile, $nodeSeed );
+$remembered();
+eq( 'the unchanged compiled seed restores a record changed by a partial manual import', $names( 'seedArticles', $rArticle ), 'Receipt article, renamed' );
+// Activating the plugin again forgets the receipts with the refusal.
+\SpacePress\Sync\Seed::retry( $wp->plugin() );
+eq( 'activation forgets the seed receipts', get_option( $receiptOption ), false );
+unlink( $receiptDir . '/seedAuthors.json' );
+unlink( $receiptDir . '/seedArticles.json' );
+unlink( $receiptDir . '/seedNodes.php' );
+rmdir( $receiptDir );
 chmod( $seedDir, 0000 );
 clearstatcache( true, $seedDir );
 try {
@@ -1444,7 +1652,7 @@ $ownVersion = $own->dir . '/sp/app/seed-version.php';
 mkdir( $ownDir );
 $ownUid   = \SpacePress\Sync\Uid::mint();
 $writeOwn = static function ( string $body ) use ( $ownDir, $ownVersion, $ownUid ): array {
-	$php = '<?php return ' . var_export(
+	$php = '<?php $GLOBALS[\'spOwnSeedReads\'] = ( $GLOBALS[\'spOwnSeedReads\'] ?? 0 ) + 1; return ' . var_export(
 		array(
 			'collection' => 'notes',
 			'format'     => 'md',
@@ -1509,9 +1717,26 @@ update_option( 'sp_notes_seed_refused', $kept, false );
 $fixedVersion = $writeOwn( "Hello\n\nNo embed here.\n" );
 $fixed        = clone $own;
 $fixed->installSeed();
-eq( 'a changed seed version runs the seed again', array( $fixed->unavailable(), get_option( 'sp_notes_seed' ) ), array( null, $fixedVersion ) );
+$installed = get_option( 'sp_notes_seed' );
+eq( 'a changed seed version runs the seed again', array( $fixed->unavailable(), $installed['version'] ?? null ), array( null, $fixedVersion ) );
 eq( 'and its receipt clears the kept refusal', get_option( 'sp_notes_seed_refused' ), false );
 eq( 'the fixed record is seeded', $db->findFirst( 'notes', array( 'where' => array( 'uid' => $ownUid ) ) )['title'] ?? null, 'Seeded from a file' );
+$prior            = $installed;
+$prior['runtime'] = 'earlier-runtime';
+\SpacePress\Sync\Seed::run( $own, $ownDir, remember: true, runtime: $prior['runtime'] );
+update_option( 'sp_notes_seed', $prior, false );
+$readsBefore = $GLOBALS['spOwnSeedReads'];
+$fixed->installSeed();
+eq( 'a standalone runtime change compares the same compiled seed again', array( $GLOBALS['spOwnSeedReads'], get_option( 'sp_notes_seed' ) ), array( $readsBefore + 1, $installed ) );
+$prior           = $installed;
+$prior['schema'] = 'earlier-schema';
+update_option( 'sp_notes_seed', $prior, false );
+$fixed->installSeed();
+eq( 'a standalone schema change checks the collections and refreshes the installed marker', get_option( 'sp_notes_seed' ), $installed );
+$readsBefore = $GLOBALS['spOwnSeedReads'];
+\SpacePress\Sync\Seed::retry( $own );
+$fixed->installSeed();
+eq( 'activation processes the seed again on the same compiled version', array( $GLOBALS['spOwnSeedReads'], get_option( 'sp_notes_seed' ) ), array( $readsBefore + 1, $installed ) );
 // An error the app's own hook throws for a record is a refusal too, with the record's file.
 $writeOwn( "Hello\n" );
 $hookSeed               = require $ownDir . '/notes.php';

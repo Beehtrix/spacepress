@@ -948,7 +948,7 @@ try {
 	$emptyVersion = array();
 	file_put_contents( $versionFile, '<?php return ' . var_export( $emptyVersion, true ) . ';' );
 	$plugin->installSeed();
-	eq( 'an intentionally empty seed bundle receives its receipt', get_option( $seedKey ), $emptyVersion );
+	eq( 'an intentionally empty seed bundle receives its receipt', get_option( $seedKey )['version'] ?? null, $emptyVersion );
 } finally {
 	rename( $seedDir . '.held', $seedDir );
 	file_put_contents( $versionFile, $originalVersion );

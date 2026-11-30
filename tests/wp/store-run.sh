@@ -125,9 +125,16 @@ again=$(initialize "$first")
 [[ $(action "$first" | json data.notes) == 1 ]] || fail "a second initialize does not seed twice"
 ok "a ready build initializes once"
 
+[[ -n $(wp option get sp_storelane_seed_collections --format=json) ]] || fail "the first seed keeps a receipt per collection"
+# Build two ships the same seed file and schema: its seed skips the collection without looking the
+# note up, so a title edited on the site in between is neither compared nor reported.
+"$here/harness.sh" sql "UPDATE wp_sp_notes SET title = 'Edited on the site' WHERE uid = 'zr_00000000000000000a01'" >/dev/null
 receipt=$(initialize "$second")
 [[ $(json migrations <<< "$receipt") == '[]' ]] || fail "the second build has no new migration: $receipt"
 [[ $(json seed.notes.unchanged <<< "$receipt") == 1 ]] || fail "the second seed finds the note unchanged: $receipt"
+[[ $("$here/harness.sh" sql "SELECT title FROM wp_sp_notes WHERE uid = 'zr_00000000000000000a01'" | tail -1) == 'Edited on the site' ]] || fail "an unchanged seed collection is skipped by its receipt"
+"$here/harness.sh" sql "UPDATE wp_sp_notes SET title = 'Seeded' WHERE uid = 'zr_00000000000000000a01'" >/dev/null
+ok "an unchanged seed collection is skipped by its per-database receipt"
 [[ $(action "$second" | json data.build) == two ]] || fail "build two answers"
 [[ $(action "$first" | json data.build) == one ]] || fail "build one still answers its own action"
 [[ $(action "$second" | json data.build) == two ]] || fail "build two answers again"
@@ -161,7 +168,7 @@ rsync -a --exclude host.php --exclude contract-host.php "$here/store/" "$work/th
 sed -i.bak 's/BUILD_LABEL/three/' "$work/three/storelane/spacepress.config.ts" && rm "$work/three/storelane/spacepress.config.ts.bak"
 cat >> "$work/three/storelane/spacepress.config.ts" <<'TS'
 
-export const ratings = table({ rating: text() }, { existingTable: "wp_missing_ratings" });
+export const ratings = table({ rating: f.text() }, { existingTable: "wp_missing_ratings" });
 TS
 "$bin" sources "$work/three/storelane" --out "$work/three/sources"
 third=$("$bin" compile-to-store "$work/three/sources" "$store" "$work/three/sources" "$first" | json build)
@@ -199,3 +206,42 @@ tick=$(host "$first" "WP_CLI::runcommand('spacepress jobs tick --limit=10');")
 [[ $(json data.processed <<< "$tick") -ge 1 && $(json data.failures <<< "$tick") == 0 && $(json data.remaining <<< "$tick") == false ]] || fail "a tick runs the queued job: $tick"
 [[ $(json sp_mail_transport <<< "$(contract)") == 'Added Contract' ]] || fail "the job's mail went through sp_mail_transport: $(contract)"
 ok "the runtime calls the host's hooks, its Publisher, and one jobs tick runs the queue"
+
+# Keep the app and seed fixed while mounting two additional runtime fixtures.
+read -r changed_runtime legacy_runtime < <(python3 - "$store" "$first" <<'PY'
+import hashlib, json, shutil, sys
+from pathlib import Path
+
+store = Path(sys.argv[1])
+base = json.loads((store / "build" / f"{sys.argv[2]}.json").read_bytes())
+builds = []
+for variant in ("changed", "legacy"):
+    runtime = hashlib.sha256(f"{base['runtime']}:{variant}".encode()).hexdigest()
+    tree = store / "runtime" / runtime
+    shutil.copytree(store / "runtime" / base["runtime"], tree)
+    if variant == "legacy":
+        (tree / "spacepress-runtime/sp/Sync/Seed.php").write_text(r'''<?php
+namespace SpacePress\Sync;
+final class Seed {
+    public static function run($plugin, $directory, $dry = false, $expectedHashes = null): array {
+        if (false !== get_option('sp_storelane_seed_collections')) {
+            throw new \RuntimeException('A legacy seed started with stale collection receipts');
+        }
+        return ['legacy' => ['called' => true]];
+    }
+}
+''')
+    manifest = json.dumps({**base, "runtime": runtime}).encode()
+    build = hashlib.sha256(manifest).hexdigest()
+    (store / "build" / f"{build}.json").write_bytes(manifest)
+    builds.append(build)
+print(*builds)
+PY
+)
+"$here/harness.sh" sql "UPDATE wp_sp_notes SET title = 'Edited before a runtime change' WHERE uid = 'zr_00000000000000000a01'" >/dev/null
+receipt=$(initialize "$changed_runtime")
+[[ $(json seed.notes.updated <<< "$receipt") == 1 ]] || fail "a changed runtime reapplies the same seed: $receipt"
+ok "a changed runtime reapplies a collection with the same seed"
+receipt=$(initialize "$legacy_runtime")
+[[ $(json seed.legacy.called <<< "$receipt") == true ]] || fail "the legacy seed runs after receipt invalidation: $receipt"
+ok "a legacy runtime starts seeding with the collection receipts cleared"
