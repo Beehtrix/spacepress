@@ -7,7 +7,7 @@ import type { User } from '@wordpress/core-data';
 export interface UserAccount {
 	type: 'app' | 'member';
 	status: 'active' | 'suspended' | 'deletion_requested' | 'deleted' | 'none' | null;
-	/** Who manages a member: `Spacefast`. */
+	/** The name of the host that manages a member (`SP_HOST_LABEL`), or null when it has none. */
 	managed_by: string | null;
 	/** A member's role in its Space, as the host names it. */
 	role: string | null;

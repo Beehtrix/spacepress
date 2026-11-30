@@ -24,7 +24,8 @@ $wp    = wpSite(
 		'users'     => array( 'alice' => 'subscriber' ),
 		'muPlugins' => array(
 			'admin' => "<?php require_once $admin;",
-			// A host's member rows and its two filters, as the Spacefast runtime registers them.
+			// A host's member rows and its two filters, as a host's runtime registers them. It names
+			// itself only further down, through `sp_host_label`.
 			'host'  => <<<'PHP'
 <?php
 add_filter('sp_member_role', static fn ($role, $id) => 'Manager', 10, 2);
@@ -75,7 +76,7 @@ eq(
 	array_intersect_key( $memberRow['sp_account'], array_flip( array( 'type', 'managed_by', 'role', 'manage_url' ) ) ),
 	array(
 		'type'       => 'member',
-		'managed_by' => 'Spacefast',
+		'managed_by' => null,
 		'role'       => 'Manager',
 		'manage_url' => 'https://my.spacefast.test/spaces/s1/members',
 	)
@@ -117,7 +118,17 @@ eq( 'a member gets no application password', array( wp_is_application_passwords_
 $classic = new WP_Error();
 do_action_ref_array( 'user_profile_update_errors', array( &$classic, true, (object) array( 'ID' => $member, 'user_pass' => 'x', 'user_email' => 'ana@example.com' ) ) );
 eq( "the classic profile screen refuses a member's password", $classic->get_error_code(), 'sp_member_managed' );
-eq( 'deleting a member is refused', $rest( 'DELETE', "/wp/v2/users/$member", array( 'force' => true, 'reassign' => $adminId ) )[0], 409 );
+[$status, $refusal] = $rest( 'DELETE', "/wp/v2/users/$member", array( 'force' => true, 'reassign' => $adminId ) );
+eq( 'deleting a member is refused, naming no host by default', array( $status, $refusal['message'] ?? null ), array( 409, 'Space members are managed by the host.' ) );
+add_filter( 'sp_host_label', static fn () => 'Acme <b>Cloud</b>' );
+eq( 'a host names itself through sp_host_label, as text', $rest( 'GET', "/wp/v2/users/$member", array( 'context' => 'edit' ) )[1]['sp_account']['managed_by'] ?? null, 'Acme Cloud' );
+eq(
+	'the refusals name the host',
+	$rest( 'POST', "/wp/v2/users/$member", array( 'password' => 'x-new-password-1' ) )[1]['message'] ?? null,
+	'This Space member signs in with Acme Cloud; its email, password and role are managed there.'
+);
+eq( 'the admin actions name the host', $rest( 'POST', "/spacepress-admin/v1/users/$member/suspend" )[1]['message'] ?? null, 'Space members are managed in Acme Cloud.' );
+remove_all_filters( 'sp_host_label' );
 eq( "a member's display fields stay editable", $rest( 'POST', "/wp/v2/users/$member", array( 'nickname' => 'Ana' ) )[0], 200 );
 eq( 'an app user is edited as before', $rest( 'POST', "/wp/v2/users/$appId", array( 'email' => 'alice2@example.com' ) )[0], 200 );
 

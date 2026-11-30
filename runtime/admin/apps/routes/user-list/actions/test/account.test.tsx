@@ -51,7 +51,7 @@ describe( 'account actions', () => {
 				user( 3, {
 					type: 'member',
 					status: 'active',
-					managed_by: 'Spacefast',
+					managed_by: 'Acme Cloud',
 				} )
 			)
 		).toEqual( [] );

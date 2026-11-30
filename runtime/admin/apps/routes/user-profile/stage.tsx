@@ -28,6 +28,8 @@ import {
 	getUserDisplayName,
 	isInInviteMode,
 	isSpaceMember,
+	manageInText,
+	managedByText,
 	isSuspended,
 } from '../user/utils';
 import { runAccountAction } from '../user-list/actions/account';
@@ -71,11 +73,7 @@ export function UserProfileBreadcrumbs( {
 			) }
 			{ showBadges && isSpaceMember( user ) && (
 				<Badge>
-					{ sprintf(
-						/* translators: %s: the host, e.g. Spacefast. */
-						__( 'Managed by %s', 'spacepress-admin' ),
-						user.sp_account?.managed_by ?? 'Spacefast'
-					) }
+					{ managedByText( user.sp_account ) }
 				</Badge>
 			) }
 			{ showBadges && isSuspended( user ) && (
@@ -349,11 +347,7 @@ export function UserEditContent( {
 								);
 							} }
 						>
-							{ sprintf(
-								/* translators: %s: the host, e.g. Spacefast. */
-								__( 'Manage in %s', 'spacepress-admin' ),
-								data.sp_account.managed_by ?? 'Spacefast'
-							) }
+							{ manageInText( data.sp_account ) }
 							<Icon icon={ arrowUpRight } size={ 16 } />
 						</Button>
 					) }

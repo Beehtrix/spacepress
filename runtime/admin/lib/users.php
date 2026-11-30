@@ -3,7 +3,7 @@
  * Users: one `wp_users` table holding two kinds of account.
  *
  * - App users: the app's own accounts (password, email code, passkey, the app's OpenID providers,
- *   Sign in with Spacefast for an end user). The admin edits them as WordPress users.
+ *   a host's sign-in for an end user). The admin edits them as WordPress users.
  * - Space members: rows a host keeps for the people of its Space, marked with the
  *   `_spacefast_principal_kind` user meta. Their name, avatar, role and membership are the host's;
  *   the admin shows them and links to the host, and refuses local credential, role and delete changes.
@@ -18,6 +18,62 @@ const SP_ADMIN_MEMBER_META = '_spacefast_principal_kind';
 
 /** The member's avatar, as the host last synced it. */
 const SP_ADMIN_MEMBER_AVATAR_META = '_spacefast_principal_avatar_url';
+
+/**
+ * The host's name, as the Users screen and its refusals show it ("Managed by %s"): the
+ * `SP_HOST_LABEL` constant, then the `sp_host_label` filter. Empty when the host names itself
+ * nowhere, and the screen says "the host".
+ *
+ * @return string
+ */
+function sp_admin_host_label() {
+	$label = defined( 'SP_HOST_LABEL' ) && is_string( SP_HOST_LABEL ) ? SP_HOST_LABEL : '';
+	/**
+	 * The name of the host that keeps this Space's members (`Acme Cloud`), for display.
+	 *
+	 * @param string $label Default `SP_HOST_LABEL`, or empty.
+	 */
+	$label = apply_filters( 'sp_host_label', $label );
+	return is_string( $label ) ? trim( wp_strip_all_tags( $label ) ) : '';
+}
+
+/**
+ * A refusal that names the host: `$named` with the label, or `$unnamed` when the host has none.
+ *
+ * @param string $named   Translated text with one `%s` for the host's name.
+ * @param string $unnamed Translated text for a host with no name.
+ * @return string
+ */
+function sp_admin_host_text( $named, $unnamed ) {
+	$label = sp_admin_host_label();
+	return '' === $label ? $unnamed : sprintf( $named, $label );
+}
+
+/**
+ * Why a member can't be deleted or acted on here.
+ *
+ * @return string
+ */
+function sp_admin_member_managed_text() {
+	return sp_admin_host_text(
+		/* translators: %s: the host that keeps the Space's members. */
+		__( 'Space members are managed in %s.', 'spacepress-admin' ),
+		__( 'Space members are managed by the host.', 'spacepress-admin' )
+	);
+}
+
+/**
+ * Why a member's email, password and role can't change here.
+ *
+ * @return string
+ */
+function sp_admin_member_credentials_text() {
+	return sp_admin_host_text(
+		/* translators: %s: the host that keeps the Space's members. */
+		__( 'This Space member signs in with %s; its email, password and role are managed there.', 'spacepress-admin' ),
+		__( 'This Space member signs in through the host; its email, password and role are managed there.', 'spacepress-admin' )
+	);
+}
 
 /**
  * Whether a user is a Space member the host keeps.
@@ -109,11 +165,12 @@ function sp_admin_user_account( $user_id ) {
 	 * @param string|null $url     Null: no link.
 	 * @param int         $user_id The member's user ID.
 	 */
-	$url = apply_filters( 'sp_members_url', null, $user_id );
+	$url   = apply_filters( 'sp_members_url', null, $user_id );
+	$label = sp_admin_host_label();
 	return array(
 		'type'       => 'member',
 		'status'     => $status,
-		'managed_by' => 'Spacefast',
+		'managed_by' => '' === $label ? null : $label,
 		'role'       => is_string( $role ) && '' !== $role ? $role : null,
 		'manage_url' => sp_admin_https_url( $url ),
 	);
@@ -212,16 +269,12 @@ function sp_admin_member_rest_guard( $response, $handler, $request ) {
 	}
 	$method = $request->get_method();
 	if ( 'DELETE' === $method ) {
-		return new WP_Error( 'sp_member_managed', __( 'Space members are managed in Spacefast.', 'spacepress-admin' ), array( 'status' => 409 ) );
+		return new WP_Error( 'sp_member_managed', sp_admin_member_managed_text(), array( 'status' => 409 ) );
 	}
 	if ( in_array( $method, array( 'POST', 'PUT', 'PATCH' ), true ) ) {
 		foreach ( array( 'password', 'email', 'username', 'roles' ) as $field ) {
 			if ( null !== $request->get_param( $field ) ) {
-				return new WP_Error(
-					'sp_member_managed',
-					__( 'This Space member signs in with Spacefast; its email, password and role are managed there.', 'spacepress-admin' ),
-					array( 'status' => 409 )
-				);
+				return new WP_Error( 'sp_member_managed', sp_admin_member_credentials_text(), array( 'status' => 409 ) );
 			}
 		}
 	}
@@ -239,7 +292,14 @@ add_filter( 'rest_request_before_callbacks', 'sp_admin_member_rest_guard', 10, 3
  */
 function sp_admin_member_password_reset( $allow, $user_id ) {
 	return sp_admin_is_member( (int) $user_id )
-		? new WP_Error( 'sp_member_managed', __( 'This Space member signs in with Spacefast.', 'spacepress-admin' ) )
+		? new WP_Error(
+			'sp_member_managed',
+			sp_admin_host_text(
+				/* translators: %s: the host that keeps the Space's members. */
+				__( 'This Space member signs in with %s.', 'spacepress-admin' ),
+				__( 'This Space member signs in through the host.', 'spacepress-admin' )
+			)
+		)
 		: $allow;
 }
 add_filter( 'allow_password_reset', 'sp_admin_member_password_reset', 10, 2 );
@@ -265,7 +325,7 @@ function sp_admin_member_profile_errors( $errors, $update, $user ) {
 	$stored = get_userdata( (int) $user->ID );
 	$role   = isset( $user->role ) && $stored && ! in_array( $user->role, $stored->roles, true );
 	if ( ! empty( $user->user_pass ) || $role || ( $stored && isset( $user->user_email ) && $user->user_email !== $stored->user_email ) ) {
-		$errors->add( 'sp_member_managed', __( 'This Space member signs in with Spacefast; its email, password and role are managed there.', 'spacepress-admin' ) );
+		$errors->add( 'sp_member_managed', sp_admin_member_credentials_text() );
 	}
 }
 add_action( 'user_profile_update_errors', 'sp_admin_member_profile_errors', 10, 3 );
@@ -341,7 +401,7 @@ function sp_admin_user_action( WP_REST_Request $request ) {
 		return new WP_Error( 'rest_user_invalid_id', __( 'Invalid user ID.', 'spacepress-admin' ), array( 'status' => 404 ) );
 	}
 	if ( sp_admin_is_member( $user_id ) ) {
-		return new WP_Error( 'sp_member_managed', __( 'Space members are managed in Spacefast.', 'spacepress-admin' ), array( 'status' => 409 ) );
+		return new WP_Error( 'sp_member_managed', sp_admin_member_managed_text(), array( 'status' => 409 ) );
 	}
 	if ( get_current_user_id() === $user_id && 'password-reset' !== $action ) {
 		return new WP_Error( 'sp_self_action', __( 'Ask another administrator to do this for your own account.', 'spacepress-admin' ), array( 'status' => 409 ) );

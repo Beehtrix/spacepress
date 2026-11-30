@@ -1,4 +1,4 @@
-//! What a host (Spacefast, or any platform that compiles and mounts SpacePress apps itself) relies on,
+//! What a host (any platform that compiles and mounts SpacePress apps itself) relies on,
 //! stated once. The hosted manifest carries it (`bundle::compile_tree`), and `www/content/docs/reference/host-contract.md`
 //! is generated from it (`tests/host_contract.rs` fails when the doc is stale).
 //!
@@ -90,6 +90,11 @@ pub const HOOKS: &[(&str, &str, &str)] = &[
         "sp_member_role",
         "filter",
         "a Space member's role as the host names it, with `($role, $userId)`, shown read-only on the Users screen; members are the `wp_users` rows with `_spacefast_principal_kind` user meta (`_spacefast_principal_avatar_url` is their avatar)",
+    ),
+    (
+        "sp_host_label",
+        "filter",
+        "optional: the host's name as the Users screen and its refusals show it (\"Managed by %s\", \"Space members are managed in %s.\"), as plain text; defaults to the `SP_HOST_LABEL` constant, and without either the screen says \"the host\" and `sp_account.managed_by` is `null`",
     ),
     (
         "sp_members_url",

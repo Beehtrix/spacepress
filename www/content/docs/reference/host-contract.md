@@ -73,6 +73,7 @@ The app API is `/wp-json/spacepress/v1`; actions are `POST /wp-json/spacepress/v
 | `sp_identity_providers` | filter | OpenID Connect sign-in providers SpacePress Identity offers, after the app's own (`SP_IDENTITY_GOOGLE_*`, `SP_IDENTITY_OIDC_*` variables): add an entry keyed by provider name, keep the others |
 | `sp_identity_provider_account` | filter | the WordPress user an external identity signs in to the first time, with `($userId, $issuer, $subject, $provider)`: return a user the host already keeps for that person (a Space member), or `0` to let SpacePress Identity create an app user; never matched by email |
 | `sp_member_role` | filter | a Space member's role as the host names it, with `($role, $userId)`, shown read-only on the Users screen; members are the `wp_users` rows with `_spacefast_principal_kind` user meta (`_spacefast_principal_avatar_url` is their avatar) |
+| `sp_host_label` | filter | optional: the host's name as the Users screen and its refusals show it ("Managed by %s", "Space members are managed in %s."), as plain text; defaults to the `SP_HOST_LABEL` constant, and without either the screen says "the host" and `sp_account.managed_by` is `null` |
 | `sp_members_url` | filter | where the host manages the Space's members, with `($url, $userId)`, linked from a member's row |
 | `sp_admin_frame_ancestors` | filter | the `frame-ancestors` sources SpacePress Admin sends (default `'self'`; none on a managed build, where the host's own policy applies); the admin never sends `X-Frame-Options` |
 | `sp_identity_rest_cookie_auth` | filter | lets the identity session cookie authenticate the app's REST API (a host serving its own frontend) |
@@ -140,6 +141,7 @@ the ordinary 35-character limit shown below.
     "sp_identity_providers",
     "sp_identity_provider_account",
     "sp_member_role",
+    "sp_host_label",
     "sp_members_url",
     "sp_admin_frame_ancestors",
     "sp_identity_rest_cookie_auth",

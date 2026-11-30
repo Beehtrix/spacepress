@@ -1,4 +1,5 @@
-import type { ExtendedUser, UserViewConfigData } from './types';
+import { __, sprintf } from '@wordpress/i18n';
+import type { ExtendedUser, UserAccount, UserViewConfigData } from './types';
 
 /**
  * Check if a user or user ID represents an invite user.
@@ -94,6 +95,28 @@ export function isInInviteMode(
 /** Whether a user is a Space member the host manages (its credentials, role and membership are the host's). */
 export function isSpaceMember( user: ExtendedUser | undefined ): boolean {
 	return user?.sp_account?.type === 'member';
+}
+
+/** A member's badge: "Managed by <host>", or "Managed by the host" when the host has no name. */
+export function managedByText( account: UserAccount | null | undefined ): string {
+	return account?.managed_by
+		? sprintf(
+				/* translators: %s: the host that keeps the Space's members. */
+				__( 'Managed by %s', 'spacepress-admin' ),
+				account.managed_by
+		  )
+		: __( 'Managed by the host', 'spacepress-admin' );
+}
+
+/** The link to where the host manages a member. */
+export function manageInText( account: UserAccount | null | undefined ): string {
+	return account?.managed_by
+		? sprintf(
+				/* translators: %s: the host that keeps the Space's members. */
+				__( 'Manage in %s', 'spacepress-admin' ),
+				account.managed_by
+		  )
+		: __( 'Manage with the host', 'spacepress-admin' );
 }
 
 /** Whether a user's account is suspended. */

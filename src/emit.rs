@@ -261,14 +261,21 @@ pub(crate) fn app_files(project: &Path, migrations: &Path, built: &Built) -> std
     Ok((schema_php, files))
 }
 
-/// The public files carried in the app plugin, with paths relative to `public/`.
+/// The public files carried in the app plugin, with paths relative to `public/`: the project's
+/// `public/`, and for a folder of Markdown files the static files its pages link to.
 pub(crate) fn public_files(project: &Path) -> std::io::Result<Files> {
     let public = project.join("public");
-    if public.is_dir() {
-        read_tree(&public)
+    let mut files = if public.is_dir() {
+        read_tree(&public)?
     } else {
-        Ok(Vec::new())
+        Vec::new()
+    };
+    for (rel, bytes) in crate::markdown_site::public_files(project)? {
+        if !files.iter().any(|(have, _)| *have == rel) {
+            files.push((rel, bytes));
+        }
     }
+    Ok(files)
 }
 
 #[cfg(test)]

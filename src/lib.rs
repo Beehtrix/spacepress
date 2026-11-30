@@ -29,6 +29,7 @@ pub mod layout;
 pub mod lint;
 pub mod loader;
 pub mod lower;
+pub mod markdown_site;
 pub mod migrate;
 mod minify;
 pub mod num;

@@ -78,6 +78,25 @@ publishedAt: 2026-11-21T09:02:00.000Z
 | `emails/` | React Email (`.tsx`) templates. |
 | `public/` | Static files served from the site root. |
 
+## A folder of Markdown files
+
+A folder that holds only Markdown files also builds, with no `spacepress.config.ts`, `package.json` or
+`sp/`: `spacepress build` writes the project for it in memory, and nothing in the folder runs as code.
+
+- Each `.md` file is a [`page.md`](/docs/core/pages-and-islands): a real WordPress Page that the file
+  starts and an editor can change in wp-admin.
+- `index.md` (else `README.md`) is its folder's page, and every other file is `/<folder>/<name>`, as a
+  lowercase slug. A single file, or the first top-level one when no `index.md` exists, is the home page.
+- A page's title is its `title` front matter, else its first `# Heading`, else its file name. The
+  `page.md` keys (`title`, `description`, `status`, `canonical`, `robots`, `id`) are read, and any other
+  key is ignored.
+- Relative links to other Markdown files point at their pages, and relative links or images to static
+  files (`./photo.png`) publish those files. Files that no page links to are never published.
+- Folders and files that start with `_` or `.`, and `node_modules/`, are skipped.
+
+Add `spacepress.config.ts` when the site needs anything else; the Markdown files can then move to
+`sp/app/<route>/page.md`, and `id:` front matter keeps each page's WordPress Page when its file moves.
+
 ## Customizing the app directory (`dir`)
 
 SpacePress defaults to `sp/` so it can sit beside an existing `index.html`, Next.js or Astro app at the repository root. Set `dir` to move the app's sources, `_generated/` and `dist/` into another relative folder:

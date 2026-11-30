@@ -24,23 +24,32 @@ pub(super) fn build_site(project: &Path, frozen: bool) -> Result<Built, Diag> {
 }
 
 fn build_with(project: &Path, frozen: bool, site: bool) -> Result<Built, Diag> {
-    let entry = project.join("spacepress.config.ts");
-    if !entry.is_file() {
-        return Err(Diag::new(
-            Span::NONE,
-            format!("no spacepress.config.ts in {}", project.display()),
-        ));
-    }
-    let program = loader::load(&entry)?;
+    let (program, generated) = load(project).map_err(first)?;
     if site {
         crate::assets::require_frontend_styles(&program, |file| project.join("public").join(file).is_file())?;
     }
-    build_program(project, &program, frozen)
+    build_program(project, &program, &generated, frozen)
+}
+
+/// The project's program: its `spacepress.config.ts`, or the site SpacePress writes for a folder of
+/// Markdown files with none (`crate::markdown_site`), with the paths it wrote.
+fn load(project: &Path) -> Result<(loader::Program, std::collections::BTreeSet<PathBuf>), Vec<Diag>> {
+    crate::markdown_site::load(std::rc::Rc::new(loader::Disk), project)
+}
+
+fn first(diagnostics: Vec<Diag>) -> Diag {
+    diagnostics.into_iter().next().expect("failed load has diagnostics")
 }
 
 /// The in-memory pipeline over this project's last snapshot, migration numbering and plugin lock.
-fn build_program(project: &Path, program: &loader::Program, frozen: bool) -> Result<Built, Diag> {
-    let built = pipeline::build(
+/// `generated` files are SpacePress's own, never on disk: no lint warning (or `--fix`) names them.
+fn build_program(
+    project: &Path,
+    program: &loader::Program,
+    generated: &std::collections::BTreeSet<PathBuf>,
+    frozen: bool,
+) -> Result<Built, Diag> {
+    let mut built = pipeline::build(
         project,
         program,
         || {
@@ -50,6 +59,7 @@ fn build_program(project: &Path, program: &loader::Program, frozen: bool) -> Res
         },
         runtime_file,
     )?;
+    built.lint_warnings.retain(|w| !generated.contains(&w.path));
     Ok(built)
 }
 
@@ -579,9 +589,9 @@ fn remove_empty_dirs(dir: &Path) -> std::io::Result<bool> {
 /// What `spacepress check --json` answers: the `spacepress-diagnostics` envelope, and the build when it has
 /// no diagnostics. Compiles in memory and writes nothing.
 pub(crate) fn check(project: &Path, frozen: bool) -> (serde_json::Value, Option<Built>) {
-    let built = match loader::load_all(&project.join("spacepress.config.ts")) {
+    let built = match load(project) {
         Err(diagnostics) => Err(diagnostics),
-        Ok(program) => build_program(project, &program, frozen)
+        Ok((program, generated)) => build_program(project, &program, &generated, frozen)
             .and_then(|built| check_seed(project, &built).map(|()| built))
             .map_err(|d| vec![d]),
     };

@@ -27,7 +27,8 @@ use sha2::{Digest, Sha256};
 /// The route file name of a content-owned page.
 pub const FILE: &str = "page.md";
 
-const KEYS: &[&str] = &["title", "description", "status", "canonical", "robots", "id"];
+/// The front matter keys a `page.md` reads.
+pub(crate) const KEYS: &[&str] = &["title", "description", "status", "canonical", "robots", "id"];
 
 /// One `page.md`, as the build read it.
 #[derive(Debug, Clone)]
@@ -98,7 +99,7 @@ fn key_line(text: &str, key: &str) -> usize {
 }
 
 /// A body that opens with `# Heading`: the heading's text, and the body after it.
-fn leading_heading(body: &str) -> Option<(String, String)> {
+pub(crate) fn leading_heading(body: &str) -> Option<(String, String)> {
     let trimmed = body.trim_start_matches('\n');
     let (first, rest) = trimmed.split_once('\n').unwrap_or((trimmed, ""));
     let text = first.strip_prefix("# ")?.trim();

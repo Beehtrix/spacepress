@@ -9478,7 +9478,7 @@
       "sha256": "69c569ccfbf561e9e399cea082d690cf1626932b7accada347db21acbb0b125c",
       "path": "apps/routes/user/types.ts",
       "adaptation": "SpacePress integration or pinned WordPress compatibility; review adapter patch",
-      "adaptedSha256": "6c3016fb3784c922b9a94ad311b5aad3cfd7e2c27a456523cb17f15ec4880b8c",
+      "adaptedSha256": "a0ae9785a9d87c85c02a64b8a1985007ca04cb5282c0f28a1a9b614666779ecf",
       "normalizedSha256": "69c569ccfbf561e9e399cea082d690cf1626932b7accada347db21acbb0b125c",
       "retainedSourcePath": "upstream-metadata/adapter-originals/routes/user/types.ts"
     },
@@ -9487,7 +9487,7 @@
       "sha256": "c71436e347bc13cd4c45fc7da8efe0c626762436bd7a1461e40fe44105b1dda2",
       "path": "apps/routes/user/utils.ts",
       "adaptation": "SpacePress integration or pinned WordPress compatibility; review adapter patch",
-      "adaptedSha256": "523ac797b176c5aae8a3b0b464d326ceb93e36f339b87e03a06a3ba732623254",
+      "adaptedSha256": "4134b7dfe1000c8c69c54f233722f6d67e5d25f4b783ea7b52185df891594e55",
       "normalizedSha256": "c71436e347bc13cd4c45fc7da8efe0c626762436bd7a1461e40fe44105b1dda2",
       "retainedSourcePath": "upstream-metadata/adapter-originals/routes/user/utils.ts"
     },
@@ -9703,7 +9703,7 @@
       "sha256": "abef852de34bdc3c455318f425835dc964a3f63d75972f7be59fde7f4755cd47",
       "path": "apps/routes/user-profile/stage.tsx",
       "adaptation": "namespace/privacy normalization only",
-      "adaptedSha256": "1603f15f6c6618816eb8d0dd4e5a98832a46750afcd34c64069b813419cebf1f",
+      "adaptedSha256": "afcba7a785fcd58efad9800b70bc6d51bb852ddd6e866c2129b77ee0b26e8dd7",
       "normalizedSha256": "7a0089d54f40b10e8c322ed24edb71ea5750b888fbf24ccc0adc8f028016938b",
       "retainedSourcePath": "upstream-metadata/adapter-originals/routes/user-profile/stage.tsx"
     },

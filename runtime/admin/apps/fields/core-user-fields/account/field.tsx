@@ -3,6 +3,10 @@ import { ExternalLink } from '@wordpress/components';
 import type { User } from '@wordpress/core-data';
 import type { Field } from '@spacepress-admin/dataviews';
 import type { ExtendedUser } from '../../../routes/user/types';
+import {
+	manageInText,
+	managedByText,
+} from '../../../routes/user/utils';
 import './style.scss';
 
 /** The account badges: who manages it, and whether it is suspended. */
@@ -15,11 +19,7 @@ export function AccountBadges( { user }: { user: ExtendedUser } ) {
 		<span className="core-user-account">
 			{ account.type === 'member' ? (
 				<span className="core-user-account__badge is-managed">
-					{ sprintf(
-						/* translators: %s: the host that manages Space members, e.g. Spacefast. */
-						__( 'Managed by %s', 'spacepress-admin' ),
-						account.managed_by ?? 'Spacefast'
-					) }
+					{ managedByText( account ) }
 				</span>
 			) : (
 				<span className="core-user-account__badge">
@@ -41,34 +41,48 @@ export function MemberNotice( { user }: { user: ExtendedUser } ) {
 	if ( account?.type !== 'member' ) {
 		return null;
 	}
-	const host = account.managed_by ?? 'Spacefast';
+	const host = account.managed_by;
+	let notice: string;
+	if ( account.role && host ) {
+		notice = sprintf(
+			/* translators: 1: the member's Space role, 2: the host that keeps the Space's members. */
+			__(
+				'Space role: %1$s. Membership, role and sign-in are managed in %2$s.',
+				'spacepress-admin'
+			),
+			account.role,
+			host
+		);
+	} else if ( account.role ) {
+		notice = sprintf(
+			/* translators: %s: the member's Space role. */
+			__(
+				'Space role: %s. Membership, role and sign-in are managed by the host.',
+				'spacepress-admin'
+			),
+			account.role
+		);
+	} else if ( host ) {
+		notice = sprintf(
+			/* translators: %s: the host that keeps the Space's members. */
+			__(
+				'Membership, role and sign-in are managed in %s.',
+				'spacepress-admin'
+			),
+			host
+		);
+	} else {
+		notice = __(
+			'Membership, role and sign-in are managed by the host.',
+			'spacepress-admin'
+		);
+	}
 	return (
 		<p className="core-user-account__notice">
-			{ account.role
-				? sprintf(
-						/* translators: 1: the member's Space role, 2: the host, e.g. Spacefast. */
-						__(
-							'Space role: %1$s. Membership, role and sign-in are managed in %2$s.',
-							'spacepress-admin'
-						),
-						account.role,
-						host
-				  )
-				: sprintf(
-						/* translators: %s: the host, e.g. Spacefast. */
-						__(
-							'Membership, role and sign-in are managed in %s.',
-							'spacepress-admin'
-						),
-						host
-				  ) }{ ' ' }
+			{ notice }{ ' ' }
 			{ account.manage_url && (
 				<ExternalLink href={ account.manage_url }>
-					{ sprintf(
-						/* translators: %s: the host, e.g. Spacefast. */
-						__( 'Manage in %s', 'spacepress-admin' ),
-						host
-					) }
+					{ manageInText( account ) }
 				</ExternalLink>
 			) }
 		</p>
