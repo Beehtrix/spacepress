@@ -1,8 +1,8 @@
-# Zero 0.8 production census
+# Zero 0.8 migration census
 
-Measures how many live Zero 0.8 Spaces `spacepress-migrate --from zero app` converts with no human
-edit, and ranks why the rest are refused. [`migrate/docs/zero-08-parity.md`](../../migrate/docs/zero-08-parity.md#production-census-2026-11-07)
-has the bar, the formula, the export query and the latest numbers.
+Use the census tools to measure how many Zero 0.8 apps the converter accepts
+and why it refuses others. The [coverage guide](../../docs/zero-08-parity.md)
+documents the converter's supported features.
 
 - `census.mjs` runs one or more `spacepress` binaries over every Space and prints accepted, refused and
   not-recoverable counts with ranked reasons. `--json` writes the same summary; it has counts
@@ -28,6 +28,5 @@ SP_BIN=target/debug/spacepress-migrate node --test migrate/zero/census/census.te
 usage files `meta.tsv`, `traffic-30d.tsv`, `parent-teams.tsv` and `internal-teams.tsv` (columns are listed at the top of
 `usage.mjs`), and optionally
 `sources/<version_id>/`, the original source, which is used only when every recorded SHA-256
-matches. Keep it outside any repository and delete it when you are done. `--per-space` writes version
-ids; keep that file with the data. TypeScript comes from a local install or the global one
+matches. Keep it outside any repository. `--per-space` writes version IDs. Keep that output with the data. TypeScript comes from a local install or the global one
 (`npm install --global typescript@5.9.3`).

@@ -4,9 +4,7 @@
 //   node migrate/zero/census/census.mjs --data <dir> --zero <label>=<binary> [--zero ...]
 //        [--users] [--jobs N] [--json <summary.json>] [--per-space <detail.json>]
 //
-// <dir> holds one `<version_id>.json` per Space: the stored
-// `stattic_versions.source_metadata_json -> 'statticZero' -> 'finalize'` of the Space's live
-// version (docs/zero-08-parity.md has the export query). When the original source of a version is
+// <dir> holds one `<version_id>.json` finalize payload per Space. When the source is
 // recovered, put it at `<dir>/sources/<version_id>/`; every file in the payload's
 // `artifact.sourceManifest.files` must match its recorded SHA-256 there, or it is not used.
 //
