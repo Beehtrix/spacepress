@@ -83,19 +83,25 @@ fn read_previous(project: &Path, layout: &layout::Layout) -> Result<pipeline::Pr
     if project.join(layout.old_ledger()).exists() {
         return Err(pipeline::moved_ledger_for(layout));
     }
-    read_migrations_dir_with_label(&migrations_dir(project, layout), &layout.migrations())
+    let root = crate::project_root::ProjectRoot::new(&loader::Disk, project)
+        .map_err(|e| Diag::new(Span::NONE, format!("can't read the project: {e}")))?;
+    read_migrations_dir_with_label(&root, &migrations_dir(project, layout), &layout.migrations())
 }
 
-pub(crate) fn read_migrations_dir_with_label(dir: &Path, ledger: &str) -> Result<pipeline::Previous, Diag> {
-    let entries_iter = match std::fs::read_dir(dir) {
+/// The ledger at `dir`, read inside `root`: a migration folder linked from elsewhere is refused.
+pub(crate) fn read_migrations_dir_with_label(
+    root: &crate::project_root::ProjectRoot,
+    dir: &Path,
+    ledger: &str,
+) -> Result<pipeline::Previous, Diag> {
+    let entries = match root.read_dir(&loader::Disk, dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(pipeline::Previous::none()),
         Err(e) => return Err(Diag::new(Span::NONE, format!("can't read {ledger}/: {e}"))),
     };
     let mut ops_entries = Vec::new();
-    for entry in entries_iter {
-        let entry = entry.map_err(|e| Diag::new(Span::NONE, format!("can't read {ledger}/: {e}")))?;
-        let raw_name = entry.file_name();
+    for path in entries {
+        let raw_name = path.file_name().unwrap_or_default();
         let Some(name) = raw_name.to_str() else {
             return Err(Diag::new(
                 Span::NONE,
@@ -105,7 +111,6 @@ pub(crate) fn read_migrations_dir_with_label(dir: &Path, ledger: &str) -> Result
                 ),
             ));
         };
-        let path = entry.path();
         if path.is_dir() && matches!(name, "wp" | "sqlite") {
             return Err(Diag::new(
                 Span::NONE,
@@ -134,7 +139,8 @@ pub(crate) fn read_migrations_dir_with_label(dir: &Path, ledger: &str) -> Result
             ));
         }
         let ops_path = path.join("ops.json");
-        let text = std::fs::read_to_string(&ops_path)
+        let text = root
+            .read_to_string(&loader::Disk, &ops_path)
             .map_err(|e| Diag::new(Span::NONE, format!("can't read {ledger}/{name}/ops.json: {e}")))?;
         let ops: serde_json::Value = serde_json::from_str(&text)
             .map_err(|e| Diag::new(Span::NONE, format!("{ledger}/{name}/ops.json is not valid JSON: {e}")))?;

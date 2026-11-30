@@ -730,7 +730,10 @@ fn read_plugin_lock(program: &loader::Program, path: &Path, lock_rel: &str) -> R
         return Ok(None);
     }
     let bad = |e: String| Diag::new(Span::NONE, format!("{lock_rel}: {e}")).code(diag::Code::PluginCapability);
-    let text = program.fs.read_to_string(path).map_err(|e| bad(e.to_string()))?;
+    let text = program
+        .project
+        .read_to_string(&*program.fs, path)
+        .map_err(|e| bad(e.to_string()))?;
     serde_json::from_str(&text).map(Some).map_err(|e| bad(e.to_string()))
 }
 
@@ -738,16 +741,15 @@ fn read_plugin_lock(program: &loader::Program, path: &Path, lock_rel: &str) -> R
 /// so a hosted source bundle (rooted at its own module directory, whatever `project` names) and the
 /// browser read the same lock the command line does. Absent means no locked abilities.
 fn read_lock(program: &loader::Program) -> Result<Vec<crate::wordpress::abilities::Locked>, Diag> {
-    let entry = &program.modules[program.entry].path;
     let lock_rel = program.layout.abilities_lock();
-    let path = entry.parent().expect("the entry has a directory").join(&lock_rel);
+    let path = program.root.join(&lock_rel);
     let path = path.as_path();
     if !program.fs.exists(path) {
         return Ok(Vec::new());
     }
     let text = program
-        .fs
-        .read_to_string(path)
+        .project
+        .read_to_string(&*program.fs, path)
         .map_err(|e| Diag::new(Span::NONE, format!("can't read {lock_rel}: {e}")))?;
     crate::wordpress::abilities::parse_lock(&text).map_err(|m| Diag::new(Span::NONE, m).phase(diag::Code::Import))
 }
@@ -758,18 +760,12 @@ fn read_lock(program: &loader::Program) -> Result<Vec<crate::wordpress::abilitie
 fn resolve_meta(program: &loader::Program, root: &Path, ext: &mut extract::Extracted) -> Result<(), Diag> {
     let (config, span) = ext.meta.take().unwrap_or((crate::meta::Config::default(), Span::NONE));
     let dir = program.layout.rel("");
-    // A file counts only when it is inside the project once every symlink on the way is resolved, so
-    // a symlinked `public/` or `assets/` never ships a file from elsewhere on the machine. The project's
-    // real directory is the loaded config's, which the loader already resolved.
-    let real_root = program.modules[program.entry].path.parent().map(Path::to_path_buf);
     let read = &|rel: &str| -> Option<Vec<u8>> {
         let path = root.join(rel);
-        if !program.fs.exists(&path) {
-            return None;
-        }
-        let real = program.fs.canonicalize(&path).ok()?;
-        (program.fs.is_file(&path) && real_root.as_ref().is_some_and(|r| real.starts_with(r)))
-            .then(|| program.fs.read(&real).ok())
+        program
+            .fs
+            .is_file(&path)
+            .then(|| program.project.read(&*program.fs, &path).ok())
             .flatten()
     };
     #[cfg_attr(not(feature = "og"), allow(unused_mut))]
@@ -811,15 +807,14 @@ fn resolve_meta(program: &loader::Program, root: &Path, ext: &mut extract::Extra
 /// command line, the browser and a hosted source bundle see the same file. Absent means no styles of
 /// the project's own.
 fn read_theme(program: &loader::Program) -> Result<Option<serde_json::Value>, Diag> {
-    let entry = &program.modules[program.entry].path;
     let theme_rel = program.layout.theme_file();
-    let path = entry.parent().expect("the entry has a directory").join(&theme_rel);
+    let path = program.root.join(&theme_rel);
     if !program.fs.exists(&path) {
         return Ok(None);
     }
     let text = program
-        .fs
-        .read_to_string(&path)
+        .project
+        .read_to_string(&*program.fs, &path)
         .map_err(|e| Diag::new(Span::NONE, format!("can't read {theme_rel}: {e}")).phase(diag::Code::Import))?;
     crate::theme::parse(&text)
         .map(Some)

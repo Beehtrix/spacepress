@@ -130,8 +130,8 @@ pub fn register(program: &loader::Program, ext: &mut extract::Extracted) -> Resu
         }
         let path = first.join(&route.file);
         let text = program
-            .fs
-            .read_to_string(&path)
+            .project
+            .read_to_string(&*program.fs, &path)
             .map_err(|e| Diag::new(Span::NONE, format!("can't read {}: {e}", route.file)))?
             .replace("\r\n", "\n");
         let file = crate::diag::register_file(&path, &text);

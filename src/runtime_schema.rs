@@ -99,8 +99,8 @@ pub fn declare(program: &Program, ev: &mut Evaluator<'_>, config: &Value) -> Res
         return Ok(None);
     }
     let text = program
-        .fs
-        .read_to_string(&path)
+        .project
+        .read_to_string(&*program.fs, &path)
         .map_err(|e| Diag::new(Span::NONE, format!("can't read {LOCK}: {e}")).code(Code::Import))?;
     let lock: Json = serde_json::from_str(&text)
         .map_err(|e| Diag::new(Span::NONE, format!("{LOCK} isn't valid JSON: {e}")).code(Code::Schema))?;
