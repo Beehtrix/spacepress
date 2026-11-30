@@ -448,6 +448,114 @@ function sp_admin_embed_request() {
 }
 
 /**
+ * Normalize a path into canonical segments (resolving `.`, `..`, and repeated slashes)
+ * so admin-prefix checks run against the same destination path a browser will request.
+ *
+ * @param string $pathname Path component starting with `/`.
+ * @return string
+ */
+function sp_admin_canonicalize_path( $pathname ) {
+	$segments = array();
+	foreach ( explode( '/', $pathname ) as $segment ) {
+		if ( '' === $segment || '.' === $segment ) {
+			continue;
+		}
+		if ( '..' === $segment ) {
+			array_pop( $segments );
+			continue;
+		}
+		$segments[] = $segment;
+	}
+	return '/' . implode( '/', $segments );
+}
+
+/**
+ * Whether a canonical path falls inside a configured admin prefix (exact or child).
+ *
+ * @param string $canonical Canonical path starting with `/`.
+ * @param string $prefix    Prefix path starting with `/`.
+ * @return bool
+ */
+function sp_admin_path_within_prefix( $canonical, $prefix ) {
+	$norm = rtrim( strtolower( sp_admin_canonicalize_path( rawurldecode( $prefix ) ) ), '/' );
+	if ( '' === $norm ) {
+		return false;
+	}
+	$lower = strtolower( $canonical );
+	return $lower === $norm || str_starts_with( $lower, $norm . '/' );
+}
+
+/**
+ * Validate a relative live-site return path passed via `?return=/posts/hello`.
+ * Rejects protocol-relative URLs, backslashes, control/whitespace characters,
+ * traversal segments, invalid percent encodings, and configured admin/mount paths.
+ *
+ * @param mixed $raw Raw return path candidate.
+ * @return string|null
+ */
+function sp_admin_sanitize_return_path( $raw ) {
+	if ( ! is_string( $raw ) ) {
+		return null;
+	}
+	$value = trim( $raw );
+	if ( '' === $value || strlen( $value ) > 1024 || '/' !== $value[0] || str_starts_with( $value, '//' ) ) {
+		return null;
+	}
+	if ( 1 === preg_match( '/[\\\\\x00-\x20\x7f]/', $value ) ) {
+		return null;
+	}
+	$raw_pathname = preg_split( '/[?#]/', $value, 2 )[0];
+	// Reject malformed percent-encodings so PHP and JS agree on path decoding.
+	if ( 1 === preg_match( '/%(?![0-9a-fA-F]{2})/', $raw_pathname ) ) {
+		return null;
+	}
+	$decoded = rawurldecode( $raw_pathname );
+	if (
+		1 === preg_match( '#(?:^|/)\.\.(?:/|$)#', $raw_pathname )
+		|| 1 === preg_match( '#(?:^|/)\.\.(?:/|$)#', $decoded )
+		|| 1 === preg_match( '/[\\\\\x00-\x20\x7f]/', $decoded )
+	) {
+		return null;
+	}
+	$canonical = sp_admin_canonicalize_path( $decoded );
+	$prefixes  = array( '/wp-admin' );
+	if ( function_exists( 'admin_url' ) ) {
+		$admin_path = wp_parse_url( admin_url(), PHP_URL_PATH );
+		if ( is_string( $admin_path ) && '' !== $admin_path ) {
+			$prefixes[] = $admin_path;
+		}
+	}
+	if ( function_exists( 'sp_admin_url' ) ) {
+		$mount_path = wp_parse_url( sp_admin_url( '/' ), PHP_URL_PATH );
+		if ( is_string( $mount_path ) && '' !== $mount_path ) {
+			$prefixes[] = $mount_path;
+		}
+	}
+	foreach ( $prefixes as $prefix ) {
+		if ( sp_admin_path_within_prefix( $canonical, $prefix ) ) {
+			return null;
+		}
+	}
+	return $value;
+}
+
+/**
+ * Live-site return path from `?return=<relative-path>` (or nested inside `p`).
+ *
+ * @return string|null
+ */
+function sp_admin_return_path_request() {
+	// phpcs:disable WordPress.Security.NonceVerification.Recommended,WordPress.Security.ValidatedSanitizedInput -- read-only return hint validated by sp_admin_sanitize_return_path.
+	$raw = is_string( $_GET['return'] ?? null ) ? wp_unslash( $_GET['return'] ) : null;
+	if ( null === $raw && is_string( $_GET['p'] ?? null ) ) {
+		parse_str( (string) wp_parse_url( wp_unslash( $_GET['p'] ), PHP_URL_QUERY ), $route_query );
+		$raw = is_string( $route_query['return'] ?? null ) ? $route_query['return'] : null;
+	}
+	// phpcs:enable
+	return sp_admin_sanitize_return_path( $raw );
+}
+
+/**
  * The origins that may frame the admin, as a CSP `frame-ancestors` source list. On a site the host
  * manages, its own policy decides and this is empty unless it adds to it.
  *

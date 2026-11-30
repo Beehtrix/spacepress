@@ -1,7 +1,7 @@
 import { IconButton, Link, Stack } from '@wordpress/ui';
 import { SiteIconLink } from '@spacepress-admin/admin-toolkit';
 import { useSelect, useDispatch } from '@wordpress/data';
-import { __ } from '@wordpress/i18n';
+import { __, sprintf } from '@wordpress/i18n';
 import { store as coreStore } from '@wordpress/core-data';
 import { decodeEntities } from '@wordpress/html-entities';
 import { search } from '@wordpress/icons';
@@ -10,6 +10,8 @@ import { rawShortcut, displayShortcut, shortcutAriaLabel } from '@wordpress/keyc
 import { store as commandsStore } from '@wordpress/commands';
 import { filterURLForDisplay } from '@wordpress/url';
 import type { UnstableBase } from '@wordpress/core-data';
+import { isEmbedded } from '../../embed';
+import { resolveReturnHref, returnPath } from '../../return-link';
 import './style.scss';
 
 const OPEN_COMMAND_BAR_SHORTCUT_INFO = {
@@ -41,6 +43,7 @@ function SiteHub() {
 		open: () => void;
 	};
 	const label = __( 'Open command palette', 'spacepress-admin' );
+	const backPath = isEmbedded() ? null : returnPath();
 
 	return (
 		<div className="spacepress-admin-site-hub">
@@ -48,21 +51,48 @@ function SiteHub() {
 				to="/"
 				aria-label={ __( 'Go to the Dashboard', 'spacepress-admin' ) }
 			/>
-			<Link
-				href={ homeUrl ?? '/' }
-				openInNewTab
-				className="spacepress-admin-site-hub__title"
-			>
-				{ /* The stylesheet sizes the first span child: @wordpress/ui's Link no longer adds one. */ }
-				<span>
-					<div className="spacepress-admin-site-hub__title-text">
-						{ siteTitle && decodeEntities( siteTitle ) }
-					</div>
-					<div className="spacepress-admin-site-hub__url">
-						{ homeUrl ? filterURLForDisplay( homeUrl ) : '/' }
-					</div>
-				</span>
-			</Link>
+			{ backPath ? (
+				<Link
+					href={ resolveReturnHref( homeUrl, backPath ) }
+					className="spacepress-admin-site-hub__title spacepress-admin-site-hub__title--return"
+					aria-label={
+						backPath === '/'
+							? __( 'Back to site', 'spacepress-admin' )
+							: sprintf(
+									/* translators: %s: relative live-site path */
+									__( 'Back to %s', 'spacepress-admin' ),
+									backPath
+							  )
+					}
+				>
+					<span>
+						<div className="spacepress-admin-site-hub__title-text">
+							{ siteTitle && decodeEntities( siteTitle ) }
+						</div>
+						<div className="spacepress-admin-site-hub__url">
+							{ backPath === '/'
+								? __( '← Back to site', 'spacepress-admin' )
+								: `← ${ backPath }` }
+						</div>
+					</span>
+				</Link>
+			) : (
+				<Link
+					href={ homeUrl ?? '/' }
+					openInNewTab
+					className="spacepress-admin-site-hub__title"
+				>
+					{ /* The stylesheet sizes the first span child: @wordpress/ui's Link no longer adds one. */ }
+					<span>
+						<div className="spacepress-admin-site-hub__title-text">
+							{ siteTitle && decodeEntities( siteTitle ) }
+						</div>
+						<div className="spacepress-admin-site-hub__url">
+							{ homeUrl ? filterURLForDisplay( homeUrl ) : '/' }
+						</div>
+					</span>
+				</Link>
+			) }
 			<Stack direction="row" className="spacepress-admin-site-hub__actions">
 				<IconButton
 					variant="minimal"

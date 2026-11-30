@@ -102,6 +102,8 @@ function sp_admin_get_boot_context() {
 				// `?embed=1[&theme=light|dark]`: framed by a host page, without the sidebar.
 				'embed'                    => $embed['embed'],
 				'theme'                    => $embed['theme'],
+				// `?return=<relative-path>`: same-tab return link back to the live page.
+				'return_path'              => sp_admin_return_path_request(),
 			)
 		)
 	);

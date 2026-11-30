@@ -33,6 +33,11 @@ import {
 	withEmbedQuery,
 	withoutEmbedQuery,
 } from '../../embed';
+import {
+	returnPath,
+	withReturnPathState,
+	withoutReturnQuery,
+} from '../../return-link';
 
 /** Load a registered script module by its id (the import map resolves it). */
 export const loadAdminModule = ( name: string ): Promise< any > => import( /* webpackIgnore: true */ name );
@@ -340,7 +345,9 @@ function createPathHistory( mountPath: string ) {
 	return createBrowserHistory( {
 		parseLocation: () => {
 			const url = new URL( window.location.href );
-			const path = withoutEmbedQuery( url.searchParams.get( 'p' ) || '/' );
+			const path = withoutReturnQuery(
+				withoutEmbedQuery( url.searchParams.get( 'p' ) || '/' )
+			);
 			const pathWithPrefix =
 				path === mountPath || path.startsWith( `${ mountPath }/` )
 					? path
@@ -362,28 +369,44 @@ function createPathHistory( mountPath: string ) {
 
 // Under the mount, embed mode keeps `embed` and `theme` on every URL and out of the route.
 function createMountHistory() {
-	if ( ! isEmbedded() ) {
-		return createBrowserHistory();
-	}
+	const embedded = isEmbedded();
 	return createBrowserHistory( {
-		parseLocation: () =>
-			parseHref(
-				withoutEmbedQuery(
-					`${ window.location.pathname }${ window.location.search }${ window.location.hash }`
-				),
-				window.history.state
-			),
-		createHref: withEmbedQuery,
+		parseLocation: () => {
+			const raw = `${ window.location.pathname }${ window.location.search }${ window.location.hash }`;
+			const cleaned = withoutReturnQuery(
+				embedded ? withoutEmbedQuery( raw ) : raw
+			);
+			return parseHref( cleaned, window.history.state );
+		},
+		...( embedded ? { createHref: withEmbedQuery } : {} ),
 	} );
+}
+
+// Attach the active return path to every pushed/replaced history entry
+// atomically so reloading even while a route loader is still pending keeps it.
+function withReturnHistory(
+	history: ReturnType< typeof createBrowserHistory >
+) {
+	if ( isEmbedded() || ! returnPath() ) {
+		return history;
+	}
+	const push = history.push.bind( history );
+	const replace = history.replace.bind( history );
+	history.push = ( path: string, state?: unknown, navigateOpts?: unknown ) =>
+		push( path, withReturnPathState( state ), navigateOpts );
+	history.replace = ( path: string, state?: unknown, navigateOpts?: unknown ) =>
+		replace( path, withReturnPathState( state ), navigateOpts );
+	return history;
 }
 
 export const getRouter = ( routes: Route[] = [] ) => {
 	const routeTree = createRouteTree( routes );
 	const { mountPath } = siteConfig();
-	const history =
+	const rawHistory =
 		historyKind( window.location.pathname, mountPath ) === 'browser'
 			? createMountHistory()
 			: createPathHistory( mountPath );
+	const history = withReturnHistory( rawHistory );
 	return createRouter( {
 		history,
 		routeTree,

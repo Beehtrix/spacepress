@@ -28,14 +28,14 @@
 		max-width: 140px;
 	}
 
-	// Show ↗ icon on hover only
-	> span:last-child {
+	// Show ↗ icon on hover only (external link adds a second span)
+	&:not( .spacepress-admin-site-hub__title--return ) > span:last-child {
 		opacity: 0;
 		transition: opacity 0.1s ease-out;
 		color: var( --wpds-color-foreground-content-neutral );
 	}
 
-	&:hover > span:last-child {
+	&:not( .spacepress-admin-site-hub__title--return ):hover > span:last-child {
 		opacity: 1;
 	}
 
