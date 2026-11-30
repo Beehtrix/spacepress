@@ -9230,6 +9230,9 @@ impl<'a, 'p> Compiler<'a, 'p> {
         if let Some(out) = self.jobs_call(callee, args, span)? {
             return Ok(out);
         }
+        if let Some(out) = self.connectors_path_call(callee, args, span)? {
+            return Ok(out);
+        }
         if let Some(name) = self.app_builtin(callee)? {
             return self.app_call(name, args, span);
         }
@@ -9547,17 +9550,11 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 return err_help(
                     span,
                     format!("`connectors` has no function `{name}`"),
-                    "use `connectors.call(role, tool, args?)` or `connectors.enqueue(role, tool, args?, { key?, delay? })`",
+                    "use `connectors.call(role, tool, args?)`, `connectors.enqueue(role, tool, args?, { key?, delay? })`, or name the tool: `connectors.slack.post_message(args?)`",
                 );
             }
         };
-        if self.fx().db_mode.is_restricted() {
-            return err_help(
-                span,
-                "access rules can't call connectors",
-                "move the call into a hook, action, route or job",
-            );
-        }
+        self.connectors_allowed(span)?;
         let max = if queued { 4 } else { 3 };
         if args.len() < 2 || args.len() > max {
             return err_help(
@@ -9577,13 +9574,14 @@ impl<'a, 'p> Compiler<'a, 'p> {
                 },
             );
         }
+        let label = format!("connectors.{name}()");
         let role_expr = self.arg(args, 0, span, "a connector role")?;
         let role = self.expr(role_expr)?;
         let role = self.finish_value(role, role_expr.span)?;
         if !role.ty.is_str() || role.ty.is_nullable() {
             return err_help(
                 role_expr.span,
-                format!("connectors.{name}() role must be a string, not {}", role.ty.describe()),
+                format!("{label} role must be a string, not {}", role.ty.describe()),
                 "pass the connector role name as a string, e.g. \"slack\"",
             );
         }
@@ -9593,39 +9591,179 @@ impl<'a, 'p> Compiler<'a, 'p> {
         if !tool.ty.is_str() || tool.ty.is_nullable() {
             return err_help(
                 tool_expr.span,
-                format!("connectors.{name}() tool must be a string, not {}", tool.ty.describe()),
+                format!("{label} tool must be a string, not {}", tool.ty.describe()),
                 "pass the connector tool name as a string",
             );
         }
-        let args_php = match args.get(2) {
-            None => "null".to_string(),
-            Some(_) => {
-                let e = self.arg(args, 2, span, "connector arguments")?;
-                let v = self.expr(e)?;
-                let v = self.finish_value(v, e.span)?;
-                v.php
-            }
-        };
         let cap = match (&role_expr.kind, &tool_expr.kind) {
             (ExprKind::Str(r), ExprKind::Str(t)) => format!("{r}:{t}"),
             (ExprKind::Str(r), _) => format!("{r}:*"),
             _ => "*".to_string(),
         };
+        self.connector_request(queued, &label, &role.php, &tool.php, cap, &args[2..], false, span)
+    }
+
+    /// `connectors.crm.deals.list(args?)` and `connectors.crm.deals.list.enqueue(args?, opts?)`: the
+    /// first segment after `connectors` is the role and the rest, joined with dots, is the tool. They
+    /// compile to the same `SpacePress\Connectors::call` / `::enqueue` as the explicit form. None when
+    /// the callee isn't such a path.
+    fn connectors_path_call(&mut self, callee: &Expr, args: &[ArrEl], span: Span) -> Result<Option<Out>> {
+        let Some(mut path) = self.connectors_path(callee) else {
+            return Ok(None);
+        };
+        // `connectors.call(...)`, `connectors.enqueue(...)` and unknown one-word functions keep the
+        // explicit form's own checks.
+        if path.len() < 2 {
+            return Ok(None);
+        }
+        let written = format!("connectors.{}()", path.join("."));
+        if matches!(path[0], "call" | "enqueue") {
+            return err_help(
+                span,
+                format!("`{written}` names no connector tool"),
+                "name the role, then the tool: `connectors.slack.post_message(args?)`, or write `connectors.call(role, tool, args?)`",
+            );
+        }
+        let queued = path.last() == Some(&"enqueue");
+        if queued {
+            path.pop();
+            if path.len() < 2 {
+                return err_help(
+                    span,
+                    format!("`{written}` names no connector tool to queue"),
+                    format!(
+                        "name the tool before `.enqueue`: `connectors.{}.post_message.enqueue(args?, opts?)`",
+                        path[0]
+                    ),
+                );
+            }
+        }
+        self.connectors_allowed(span)?;
+        let max = if queued { 2 } else { 1 };
+        if args.len() > max {
+            return err_help(
+                span,
+                format!(
+                    "{written} takes {}",
+                    if queued {
+                        "optional args and optional options"
+                    } else {
+                        "optional args"
+                    }
+                ),
+                if queued {
+                    "write connectors.slack.post_message.enqueue({ channel, text }, { key: \"order-42\" })"
+                } else {
+                    "write connectors.slack.post_message({ channel, text })"
+                },
+            );
+        }
+        let (role, tool) = (path[0], path[1..].join("."));
+        let cap = format!("{role}:{tool}");
+        self.connector_request(queued, &written, &php_str(role), &php_str(&tool), cap, args, true, span)
+            .map(Some)
+    }
+
+    /// The member names after a `Connectors` value in `callee` (`ctx.connectors.crm.deals.list` →
+    /// `["crm", "deals", "list"]`), found from the local's declared type without compiling anything.
+    fn connectors_path<'e>(&self, callee: &'e Expr) -> Option<Vec<&'e str>> {
+        let mut props = Vec::new();
+        let mut e = callee;
+        let root = loop {
+            match &e.kind {
+                ExprKind::Member {
+                    obj,
+                    prop,
+                    optional: false,
+                    ..
+                } if !prop.starts_with('#') => {
+                    props.push(prop.as_str());
+                    e = obj;
+                }
+                ExprKind::Ident(n) => break self.scope_local(n)?,
+                _ => return None,
+            }
+        };
+        let mut ty = root.ty.clone();
+        while ty != Ty::Connectors {
+            let prop = props.pop()?;
+            ty = match ty {
+                Ty::Obj(fields) => fields.get(prop)?.0.clone(),
+                _ => return None,
+            };
+        }
+        props.reverse();
+        Some(props)
+    }
+
+    fn connectors_allowed(&mut self, span: Span) -> Result<()> {
+        if self.fx().db_mode.is_restricted() {
+            return err_help(
+                span,
+                "access rules can't call connectors",
+                "move the call into a hook, action, route or job",
+            );
+        }
+        Ok(())
+    }
+
+    /// The connector call itself, once role and tool are PHP strings: `rest` is `[args?, opts?]`.
+    /// `object_args` refuses arguments that can only be a non-object (the runtime refuses them too).
+    #[allow(clippy::too_many_arguments)]
+    fn connector_request(
+        &mut self,
+        queued: bool,
+        written: &str,
+        role: &str,
+        tool: &str,
+        cap: String,
+        rest: &[ArrEl],
+        object_args: bool,
+        span: Span,
+    ) -> Result<Out> {
+        let args_php = match rest.first() {
+            None => "null".to_string(),
+            Some(_) => {
+                let e = self.arg(rest, 0, span, "connector arguments")?;
+                let v = self.expr(e)?;
+                let v = self.finish_value(v, e.span)?;
+                let not_object = |t: &Ty| {
+                    t.is_num()
+                        || t.is_str()
+                        || matches!(
+                            t,
+                            Ty::Bool
+                                | Ty::BoolLit(_)
+                                | Ty::FreshBoolLit(_)
+                                | Ty::BigInt
+                                | Ty::Array(_)
+                                | Ty::NonEmptyArray(_)
+                                | Ty::Tuple(_)
+                                | Ty::ArrayLiteral(_)
+                        )
+                };
+                if object_args && !v.ty.all(|t| !not_object(t)) {
+                    return err_help(
+                        e.span,
+                        format!("{written} arguments must be an object, not {}", v.ty.describe()),
+                        "pass the tool's arguments as an object, e.g. { channel, text }",
+                    );
+                }
+                v.php
+            }
+        };
         self.uses("connectors", &cap, span);
         if !queued {
             return Ok(Out::atom(
-                format!(
-                    "\\SpacePress\\Connectors::call({}, {}, {})",
-                    role.php, tool.php, args_php
-                ),
+                format!("\\SpacePress\\Connectors::call({role}, {tool}, {args_php})"),
                 Ty::Promise(Box::new(Ty::Unknown)),
             ));
         }
         self.writes(span, "queues a connector call");
-        let opts = match args.get(3) {
+        let opts = match rest.get(1) {
             None => "null".to_string(),
             Some(_) => {
-                let e = self.arg(args, 3, span, "options")?;
+                let e = self.arg(rest, 1, span, "options")?;
                 let v = self.expr(e)?;
                 let v = self.finish_value(v, e.span)?;
                 let mut fields = IndexMap::new();
@@ -9647,10 +9785,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
             }
         };
         Ok(Out::atom(
-            format!(
-                "\\SpacePress\\Connectors::enqueue({}, {}, {}, {opts})",
-                role.php, tool.php, args_php
-            ),
+            format!("\\SpacePress\\Connectors::enqueue({role}, {tool}, {args_php}, {opts})"),
             Ty::Promise(Box::new(types::obj_pub(&[("id", Ty::Str)]))),
         ))
     }

@@ -46,7 +46,21 @@ $schema['actions']['lookup'] = array(
 	'idempotent' => false,
 	'signature'  => null,
 );
-// What `spacepress build` writes for connectors.enqueue(...) and connectors.call(...) (tests/spacepress_cutover.rs).
+$schema['actions']['deals']  = array(
+	'input'      => array(
+		'stage' => array(
+			'type'    => 'text',
+			'notNull' => true,
+		),
+	),
+	'handler'    => 'action__deals',
+	'access'     => array( 'role' => 'anyone' ),
+	'agents'     => false,
+	'idempotent' => false,
+	'signature'  => null,
+);
+// What `spacepress build` writes for connectors.enqueue(...), connectors.call(...) and the tool
+// paths connectors.crm.deals.list(...) / connectors.crm.deals.archive.enqueue(...) (tests/spacepress_cutover.rs).
 $functions = file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
 function action__ship($ctx, \SpacePress\JsObject $input)
@@ -61,6 +75,13 @@ function action__ship($ctx, \SpacePress\JsObject $input)
 function action__lookup($ctx, \SpacePress\JsObject $input)
 {
     return \SpacePress\Connectors::call('crm', 'find', new \SpacePress\JsObject(['q' => $input->p['q']]));
+}
+
+function action__deals($ctx, \SpacePress\JsObject $input)
+{
+    $deals = \SpacePress\Connectors::call('crm', 'deals.list', new \SpacePress\JsObject(['stage' => $input->p['stage']]));
+    $queued = \SpacePress\Connectors::enqueue('crm', 'deals.archive', new \SpacePress\JsObject(['stage' => $input->p['stage']]), null);
+    return new \SpacePress\JsObject(['deals' => $deals, 'queued' => $queued->p['id']]);
 }
 PHP;
 
@@ -102,7 +123,7 @@ add_filter(
 				'found' => array(
 					array(
 						'name' => 'Ada',
-						'q'    => $args['q'],
+						'q'    => $args['q'] ?? null,
 					),
 				),
 			);
@@ -137,6 +158,36 @@ add_filter( 'sp_connectors_call', static fn ( mixed $result, string $role ) => '
 [$status, $problem] = $wp->call( 'POST', '/actions/lookup', array( 'q' => 'ada' ) );
 eq( 'a WP_Error from the host is the call\'s HTTP problem', array( $status, $problem['code'] ?? null, $problem['detail'] ?? null ), array( 504, 'crm_down', 'CRM is down' ) );
 remove_all_filters( 'sp_connectors_call', 20 );
+
+// ---- tool paths: connectors.crm.deals.list(...) reaches the host as role "crm", tool "deals.list"
+$calls            = array();
+[$status, $deals] = $wp->call( 'POST', '/actions/deals', array( 'stage' => 'won' ) );
+$archive          = array_values( array_filter( $jobs(), static fn ( array $row ): bool => $row['id'] === ( $deals['queued'] ?? null ) ) );
+eq(
+	'a tool path calls sp_connectors_call with the dotted tool now, and queues it the same way',
+	array( $status, $calls[0]['role'] ?? null, $calls[0]['tool'] ?? null, $calls[0]['args'] ?? null, $calls[0]['mode'] ?? null, count( $calls ), json_decode( $archive[0]['input'] ?? 'null', true ) ),
+	array(
+		200,
+		'crm',
+		'deals.list',
+		array( 'stage' => 'won' ),
+		'call',
+		1,
+		array(
+			'role' => 'crm',
+			'tool' => 'deals.archive',
+			'args' => array( 'stage' => 'won' ),
+		),
+	)
+);
+$calls  = array();
+$result = Runner::run( $deals['queued'] );
+eq(
+	'the queued tool path runs after commit with the same role and dotted tool',
+	array( $result['state'] ?? null, $calls[0]['role'] ?? null, $calls[0]['tool'] ?? null, $calls[0]['mode'] ?? null, $calls[0]['inTransaction'] ?? null ),
+	array( 'done', 'crm', 'deals.archive', 'queued', false )
+);
+$wp->sql( "DELETE FROM {prefix}sp__jobs WHERE `job` = 'spacepress.connector'" );
 
 // ---- enqueue(): a rollback queues nothing
 $calls    = array();

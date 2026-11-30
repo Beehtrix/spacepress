@@ -120,10 +120,28 @@ export async function GET(request: RouteRequest): Promise<RouteResponse> {
 
 ## Connectors
 
-`connectors` from `"spacepress/server"` calls a tool the host manages, such as a Space's Slack or GitHub connection. Credentials stay with the host; the app names a role and a tool.
+`connectors`, passed on the handler's `ctx`, calls a tool the host manages, such as a Space's Slack or GitHub connection. Credentials stay with the host; the app names a role and a tool.
 
 - `await connectors.call(role, tool, args?)` calls it now and returns its answer.
 - `await connectors.enqueue(role, tool, args?, { key?, delay? })` queues the call in the current transaction. It runs after commit, outside any transaction, and retries with backoff. A queued call runs at least once and may repeat.
+- `await connectors.crm.deals.list(args?)` is the same call written as a path: the first name is the role and the rest, joined with dots, is the tool, so it compiles to `connectors.call("crm", "deals.list", args)`. `connectors.crm.deals.list.enqueue(args?, { key?, delay? })` queues it the same way.
+
+A host can declare its roles and tools so the editor checks the arguments and types the answers. Put the declaration in a `.d.ts` file your `tsconfig.json` includes, such as `sp/_generated/connectors.d.ts`.
+
+```ts
+import "spacepress";
+
+declare module "spacepress" {
+  interface Register {
+    connectors: {
+      crm: { "deals.list": { input: { stage?: string }; output: { id: string }[] } };
+      slack: { post_message: { input: { channel: string; text: string } } };
+    };
+  }
+}
+```
+
+With no declaration, dot-path calls return `unknown`. With a declaration, use `connectors.call(role, tool, args?)` for roles and tools outside it. Use the explicit form for tools named `enqueue` or ending in `.enqueue`. A final `.enqueue` in a dot path queues the preceding tool.
 
 The host answers through the `sp_connectors_call` filter; see the [Host Contract](/docs/reference/host-contract). Without a host that handles it, a call fails with `503`.
 

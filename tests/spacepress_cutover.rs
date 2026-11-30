@@ -215,3 +215,110 @@ export default defineConfig({{ name: "outbox-app" }});
         );
     }
 }
+
+#[cfg(feature = "host")]
+#[test]
+fn connector_tool_paths_compile_to_the_explicit_runtime_calls() {
+    let php = compile_config(
+        r#"
+import { defineConfig, collection, f, mutation, type MutationCtx } from "spacepress";
+
+export const orders = collection({ title: f.text() });
+
+const viaCtx = async (ctx: MutationCtx, order: string) => await ctx.connectors.crm.deals.get({ id: order });
+
+export const ship = mutation({ access: "anyone" }, async ({ connectors }, { order }: { order: string }) => {
+    const deals = await connectors.crm.deals.list({ stage: order });
+    const bare = await connectors.slack.ping();
+    const queued = await connectors.fulfilment.shipments.create.enqueue({ order }, { key: `ship-${order}`, delay: 30 });
+    const minimal = await connectors.fulfilment.ping.enqueue();
+    const explicit = await connectors.call("crm", "find", { q: order });
+    const namedEnqueue = await connectors.call("crm", "bookings.enqueue");
+    const namedCall = await connectors.crm.ping.call();
+    return { deals, bare, queued: queued.id, minimal: minimal.id, explicit, namedEnqueue, namedCall };
+});
+
+export const lookup = mutation({ access: "anyone" }, async (ctx, { order }: { order: string }) => {
+    return await viaCtx(ctx, order);
+});
+
+export default defineConfig({ name: "outbox-app" });
+"#,
+    )
+    .unwrap();
+    let flat: String = php.chars().filter(|c| !c.is_whitespace()).collect();
+    for call in [
+        "\\SpacePress\\Connectors::call('crm','deals.list',(new\\SpacePress\\JsObject(array('stage'=>$order))))",
+        "\\SpacePress\\Connectors::call('slack','ping',null)",
+        "\\SpacePress\\Connectors::enqueue('fulfilment','shipments.create',(new\\SpacePress\\JsObject(array('order'=>$order))),(new\\SpacePress\\JsObject(array('key'=>",
+        "\\SpacePress\\Connectors::enqueue('fulfilment','ping',null,null)",
+        "\\SpacePress\\Connectors::call('crm','find',(new\\SpacePress\\JsObject(array('q'=>$order))))",
+        "\\SpacePress\\Connectors::call('crm','bookings.enqueue',null)",
+        "\\SpacePress\\Connectors::call('crm','ping.call',null)",
+        "\\SpacePress\\Connectors::call('crm','deals.get',",
+    ] {
+        assert!(flat.contains(call), "expected `{call}` in functions.php:\n{php}");
+    }
+}
+
+#[cfg(feature = "host")]
+#[test]
+fn connector_tool_paths_refuse_what_they_cannot_call() {
+    let app = |handler: &str, kind: &str| {
+        format!(
+            r#"
+import {{ defineConfig, collection, f, mutation, query }} from "spacepress";
+export const orders = collection({{ title: f.text() }});
+export const run = {kind}({{ access: "anyone" }}, async (ctx, {{ order }}: {{ order: string }}) => {{
+    {handler}
+    return {{ ok: true }};
+}});
+export default defineConfig({{ name: "outbox-app" }});
+"#
+        )
+    };
+    for (handler, kind, expected) in [
+        (r#"await ctx.connectors.crm.find({ q: order });"#, "query", "connectors"),
+        (
+            r#"await ctx.connectors.crm.find({ q: order }, { key: "x" });"#,
+            "mutation",
+            "connectors.crm.find() takes optional args",
+        ),
+        (
+            r#"await ctx.connectors.crm.find.enqueue({ q: order }, {}, 1);"#,
+            "mutation",
+            "connectors.crm.find.enqueue() takes optional args and optional options",
+        ),
+        (
+            r#"await ctx.connectors.crm.find.enqueue({ q: order }, { retries: 3 });"#,
+            "mutation",
+            "connectors.enqueue() options are",
+        ),
+        (
+            r#"await ctx.connectors.crm.find(order);"#,
+            "mutation",
+            "connectors.crm.find() arguments must be an object, not string",
+        ),
+        (
+            r#"await ctx.connectors.crm.enqueue({ q: order });"#,
+            "mutation",
+            "`connectors.crm.enqueue()` names no connector tool to queue",
+        ),
+        (
+            r#"await ctx.connectors.call.crm({ q: order });"#,
+            "mutation",
+            "`connectors.call.crm()` names no connector tool",
+        ),
+        (
+            r#"await ctx.connectors.publish("crm", "find");"#,
+            "mutation",
+            "`connectors` has no function `publish`",
+        ),
+    ] {
+        let refused = compile_config(&app(handler, kind)).expect_err(handler);
+        assert!(
+            refused.contains(expected),
+            "{handler}: expected `{expected}`, got `{refused}`"
+        );
+    }
+}
