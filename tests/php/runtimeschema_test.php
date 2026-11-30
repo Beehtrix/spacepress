@@ -51,13 +51,15 @@ add_action('init', static function (): void {
 PHP,
 		),
 		'functions' => <<<'PHP'
-function articles__hook__beforeCreate(\SpacePress\JsObject $data, \SpacePress\JsObject $ctx): \SpacePress\JsObject
+function articles__hook__beforeCreate(\SpacePress\JsObject $ctx): \SpacePress\JsObject
 {
+    $data = $ctx->p['data'];
     return new \SpacePress\JsObject(['title' => \SpacePress\Js::prop($data, 'title') . '!'] + array_diff_key($data->p, ['title' => 1]));
 }
 
-function articles__hook__beforeUpdate(\SpacePress\JsObject $patch, \SpacePress\JsObject $existing, \SpacePress\JsObject $ctx): \SpacePress\JsObject
+function articles__hook__beforeUpdate(\SpacePress\JsObject $ctx): \SpacePress\JsObject
 {
+    $patch = $ctx->p['patch'];
     // A replacement built from the fields of the build it was compiled with: a runtime field in
     // the patch is not in it.
     return new \SpacePress\JsObject(array_intersect_key($patch->p, \SpacePress\RuntimeSchema\Loader::compiled()['collections']['articles']['columns']));

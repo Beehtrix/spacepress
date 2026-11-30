@@ -220,13 +220,16 @@ function notes__delete($ctx) {
     return in_array($ctx->p['user']->p['role'] ?? null, ['editor', 'admin'], true);
 }
 // Normalisation the client didn't send: titles are trimmed.
-function notes__beforeCreate($data) {
+function notes__beforeCreate($ctx) {
+    $data = $ctx->p['data'];
     if ($data->p['title'] === 'forbidden title') { throw new \SpacePress\JsError('this title is not allowed'); }
     return new \SpacePress\JsObject(['title' => trim($data->p['title'])] + $data->p);
 }
 // A hook that tries to rewrite identity: the runtime must refuse it after the hook.
 // A compiled hook returning `{}` replaces the patch with nothing to change.
-function notes__beforeUpdate($patch, $existing) { return match ($patch->p['title'] ?? null) { 'steal uid' => new \SpacePress\JsObject($patch->p + ['uid' => 'zr_99999999999999999999']), 'drop it' => new \SpacePress\JsObject(), default => $patch }; }
+function notes__beforeUpdate($ctx) {
+    $patch = $ctx->p['patch'];
+    return match ($patch->p['title'] ?? null) { 'steal uid' => new \SpacePress\JsObject($patch->p + ['uid' => 'zr_99999999999999999999']), 'drop it' => new \SpacePress\JsObject(), default => $patch }; }
 function guestReferences__read($ctx) {
     return $ctx->p['user'] === null ? new \SpacePress\JsObject(['visible' => true]) : true;
 }

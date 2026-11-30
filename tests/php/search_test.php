@@ -85,8 +85,9 @@ $wp                                    = wpSite(
 		'schema'    => $schema,
 		'functions' => file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function comments__afterUpdate(\SpacePress\JsObject $row, \SpacePress\JsObject $ctx)
+function comments__afterUpdate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
     if (str_contains((string) \SpacePress\Js::prop($row, 'body'), 'rewrite me')) {
         \SpacePress\Seam::update('comments', new \SpacePress\JsObject(['body' => 'Rewritten by the hook']), ['id' => \SpacePress\Js::prop($row, 'id')]);
     }

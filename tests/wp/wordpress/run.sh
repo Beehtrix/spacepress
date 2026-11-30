@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # WordPress from TypeScript on real WordPress/MariaDB: pull a third-party ability from a booted site,
-# build an app that calls it, and call it over HTTP; wp-hooks/ filters change a rendered post.
+# build an app that calls it, and call it over HTTP; code-declared filters change a rendered post.
 #   SP_WP_PROJECT=spacepress-wp-wordpress SP_WP_PORT=8898 tests/wp/wordpress/run.sh
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -35,7 +35,6 @@ assert lock["abilities"][0]["input_schema"]["required"] == ["text"], lock
 PY
 # Build the calling app against the lock alone, and replace the running app plugin with it.
 cp "$here/spacepress.config.ts" "$work/app/spacepress.config.ts"
-mkdir -p "$work/app/sp" && cp -r "$here/sp/wp-hooks" "$work/app/sp/wp-hooks"
 "$first" build "$work/app" --out "$work/next" --quiet >/dev/null
 rsync -a --delete "$work/next/plugins/spacepress-app-abilities-lane/" "$work/app/sp/dist/wp-content/plugins/spacepress-app-abilities-lane/"
 grep -q '"acme/word-count": { input: { text: string; unit?: "words" | "letters" }; output: { count: number; by: string } }' "$work/app/sp/_generated/db.d.ts"

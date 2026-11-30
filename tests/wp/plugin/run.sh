@@ -112,13 +112,12 @@ echo '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8"
 echo 'served from public/' > "$project/public/hello.txt"
 # The app's own WordPress hook, which writes: it runs on the live app's requests, and never on the
 # deploy receiver's.
-mkdir -p "$project/sp/wp-hooks/init"
-cat > "$project/sp/wp-hooks/init/mark.ts" <<'TS'
-import { update_option } from "spacepress/server/wp";
+cat > "$project/sp/mark.ts" <<'TS'
+import { update_option, wp } from "spacepress/server/wp";
 
-export default function () {
+export const mark = wp.action("init", () => {
   update_option("pluginlane_hook_ran", "yes");
-}
+});
 TS
 [[ $(push) == *"no site to deploy to"* ]] || fail "spacepress push before spacepress login says how to pick a site"
 (cd "$project" && "$first" login "$url" --no-browser > "$work/login.out" 2>&1; echo "exit $?" >> "$work/login.out") &

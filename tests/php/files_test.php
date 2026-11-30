@@ -95,13 +95,16 @@ $schema = array(
 $functions = <<<'PHP'
 <?php
 namespace SpacePressApp;
-function talks__beforeCreate(\SpacePress\JsObject $data): \SpacePress\JsObject
+function talks__beforeCreate(\SpacePress\JsObject $ctx): \SpacePress\JsObject
 {
+    $data = $ctx->p['data'];
     return ($data->p['title'] ?? '') === 'hooked' ? new \SpacePress\JsObject(['deck' => 999999] + $data->p) : $data;
 }
 /** A hook that pins the deck: deleting the file must not leave it dangling. */
-function talks__beforeUpdate(\SpacePress\JsObject $patch, \SpacePress\JsObject $existing): \SpacePress\JsObject
+function talks__beforeUpdate(\SpacePress\JsObject $ctx): \SpacePress\JsObject
 {
+    $patch = $ctx->p['patch'];
+    $existing = $ctx->p['existing'];
     // 'pinned' keeps deck on every update; 'restore' puts deck back while backup is being nulled.
     return match (true) {
         $existing->p['title'] === 'pinned' => new \SpacePress\JsObject(['deck' => $existing->p['deck']] + $patch->p),

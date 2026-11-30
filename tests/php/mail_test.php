@@ -32,7 +32,7 @@ $schema['actions']['notify'] = array(
 );
 $functions                   = file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function action__notify(\SpacePress\JsObject $input, $ctx)
+function action__notify($ctx, \SpacePress\JsObject $input)
 {
     $queued = \SpacePress\Mail::send(new \SpacePress\JsObject(['to' => $input->p['to'], 'subject' => 'Hello', 'text' => 'plain', 'html' => '<p>rich</p>']));
     if (($input->p['fail'] ?? false) === true) {

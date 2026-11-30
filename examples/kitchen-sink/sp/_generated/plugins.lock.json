@@ -4,7 +4,7 @@
     "policy": {
       "package": "spacepress-plugin-kitchen-policy",
       "version": "1.0.0",
-      "integrity": "sha256-b0bcf88398b28289b017f29f7c349fa9bd033cb433d19b889c11a6e85757aed6",
+      "integrity": "sha256-488d1b89fcc3382fddb977aa4dcfa4405bcaa33b8a7f5ae1a7b540c6c0eef693",
       "grant": {
         "read": [
           "recipes"

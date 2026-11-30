@@ -174,13 +174,14 @@ $schema['actions']['inboundHmac'] = $signed( 'hmac-sha256', 'x-hub-signature' );
 $schema['actions']['inboundIdem'] = array( 'idempotent' => true ) + $signed( 'spacepress', 'spacepress-signature' );
 $functions                        = file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function action__inbound(\SpacePress\JsObject $input, $ctx)
+function action__inbound($ctx, \SpacePress\JsObject $input)
 {
     return ['n' => $input->p['n'] ?? null, 'user' => $ctx->p['user']];
 }
 
-function pings__afterCreate($row)
+function pings__afterCreate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
     \SpacePress\Mail::send(new \SpacePress\JsObject(['from' => 'app@example.test', 'to' => 'owner@example.test', 'subject' => 'New ping', 'text' => $row->p['name'] ?? '']));
 }
 

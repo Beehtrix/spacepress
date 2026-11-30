@@ -7,7 +7,7 @@ export const islandLoading = "visible";
 
 export function Visible() {
   const rows = useLive(api.guestbook.list({ orderBy: { id: "asc" }, limit: 10 }));
-  const like = useMutation(api.actions.like);
+  const like = useMutation(api.like);
   const [count, setCount] = useState(0);
   const [mounted, setMounted] = useState(0);
   const [observed, setObserved] = useState(-1);

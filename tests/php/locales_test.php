@@ -278,7 +278,8 @@ $schema['collections']['articles'] = $articles;
 
 $functions = <<<'PHP'
 function localizedChildren__read($ctx) { return $ctx->p['user'] === null ? new \SpacePress\JsObject(['locale' => 'en']) : true; }
-function localizedChildren__beforeUpdate($patch) {
+function localizedChildren__beforeUpdate(\SpacePress\JsObject $ctx) {
+    $patch = $ctx->p['patch'];
     if (array_key_exists('pageId', $patch->p) && $patch->p['pageId'] === null) {
         $patch->p['detached'] = true;
     }
@@ -288,7 +289,9 @@ function localizedChildren__afterUpdate() { $GLOBALS['localizedChildrenUpdates']
 
 // Records every afterUpdate as "<locale>:<price>", so per-row hooks during group sync are observable.
 // Rewrites a synced value on one translation: group sync must refuse rather than split the group.
-function pages__beforeUpdate($patch, $existing) {
+function pages__beforeUpdate(\SpacePress\JsObject $ctx) {
+    $patch = $ctx->p['patch'];
+    $existing = $ctx->p['existing'];
     if ($existing->p['title'] === 'Bump DE' && isset($patch->p['price'])) {
         $patch->p['price']++;
     }
@@ -313,7 +316,9 @@ function pages__beforeUpdate($patch, $existing) {
     }
     return $patch;
 }
-function pages__afterUpdate($row, $previous) {
+function pages__afterUpdate(\SpacePress\JsObject $ctx) {
+    $row = $ctx->p['row'];
+    $previous = $ctx->p['previous'];
     if ($row->p['price'] === 13 && $row->p['locale'] === 'de') {
         throw new \SpacePress\JsError('de refuses 13');
     }

@@ -7,7 +7,7 @@ declare module "spacepress/app" {
     "api/feed.json": { path: `/api/feed.json`; params: {  } };
     "notes/featured": { path: `/notes/featured`; params: {  } };
     "webhooks/stripe": { path: `/webhooks/stripe`; params: {  } };
-    "notes/[slug]": { path: `/notes/${string}`; params: { slug: string }; item: import("spacepress").RegisteredKinds extends { notes: { $inferSelect: infer R } } ? R : Record<string, unknown> };
+    "notes/[slug]": { path: `/notes/${string}`; params: { slug: string } };
     "about": { path: `/about`; params: {  } };
     "applause": { path: `/applause`; params: {  } };
     "notes": { path: `/notes`; params: {  } };

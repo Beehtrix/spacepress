@@ -9,8 +9,8 @@ import { api } from "../_generated/api";
 export function TaskList() {
   // The 20 newest, newest first: a live read is a bounded window, and a new task is always in it.
   const tasks = useLive(api.tasks.list({ orderBy: { id: "desc" }, limit: 20 }));
-  const add = useMutation(api.actions.addTask);
-  const toggle = useMutation(api.actions.setDone);
+  const add = useMutation(api.addTask);
+  const toggle = useMutation(api.setDone);
   const [title, setTitle] = useState("");
   const rows = tasks.data ?? [];
   const left = rows.filter((task) => !task.done).length;

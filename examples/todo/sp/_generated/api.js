@@ -7,6 +7,10 @@ function liveQuery(kind, op, args, id) {
 function actionRef(name, kind, ability) {
   return Object.freeze({ __sp: "action", name, kind, ability });
 }
+function queryRef(name, ability) {
+  const fn = (input) => ({ __sp: "actionQuery", name, input: input ?? {} });
+  return Object.freeze(Object.assign(fn, { __sp: "action", name, kind: "query", ability }));
+}
 
 export const api = Object.freeze({
   tasks: Object.freeze({
@@ -17,25 +21,19 @@ export const api = Object.freeze({
     list: (query) => liveQuery("buckets", "list", query),
     get: (id, query) => liveQuery("buckets", "get", query, id),
   }),
-  actions: Object.freeze({
-    createTask: actionRef("createTask", "mutation", "todo/create-task"),
-    toggleTask: actionRef("toggleTask", "mutation", "todo/toggle-task"),
-    completeAndStopRecurring: actionRef("completeAndStopRecurring", "mutation", "todo/complete-and-stop-recurring"),
-    moveTaskBucket: actionRef("moveTaskBucket", "mutation", "todo/move-task-bucket"),
-    moveTaskColumn: actionRef("moveTaskColumn", "mutation", "todo/move-task-column"),
-    toggleChecklistItem: actionRef("toggleChecklistItem", "mutation", "todo/toggle-checklist-item"),
-    addChecklistItem: actionRef("addChecklistItem", "mutation", "todo/add-checklist-item"),
-    removeChecklistItem: actionRef("removeChecklistItem", "mutation", "todo/remove-checklist-item"),
-    snoozeTask: actionRef("snoozeTask", "mutation", "todo/snooze-task"),
-    updateTask: actionRef("updateTask", "mutation", "todo/update-task"),
-    deleteTask: actionRef("deleteTask", "mutation", "todo/delete-task"),
-    createBucket: actionRef("createBucket", "mutation", "todo/create-bucket"),
-    openTasksForAdmin: actionRef("openTasksForAdmin", "query", "todo/open-tasks-for-admin"),
-    todoMetrics: actionRef("todoMetrics", "query", "todo/todo-metrics"),
-  }),
-  globals: Object.freeze({
-    settings: Object.freeze({ get: () => Object.freeze({ __sp: "global", name: "settings", op: "get" }) }),
-  }),
-  files: Object.freeze({
-  }),
+  createTask: actionRef("createTask", "mutation", "todo/create-task"),
+  toggleTask: actionRef("toggleTask", "mutation", "todo/toggle-task"),
+  completeAndStopRecurring: actionRef("completeAndStopRecurring", "mutation", "todo/complete-and-stop-recurring"),
+  moveTaskBucket: actionRef("moveTaskBucket", "mutation", "todo/move-task-bucket"),
+  moveTaskColumn: actionRef("moveTaskColumn", "mutation", "todo/move-task-column"),
+  toggleChecklistItem: actionRef("toggleChecklistItem", "mutation", "todo/toggle-checklist-item"),
+  addChecklistItem: actionRef("addChecklistItem", "mutation", "todo/add-checklist-item"),
+  removeChecklistItem: actionRef("removeChecklistItem", "mutation", "todo/remove-checklist-item"),
+  snoozeTask: actionRef("snoozeTask", "mutation", "todo/snooze-task"),
+  updateTask: actionRef("updateTask", "mutation", "todo/update-task"),
+  deleteTask: actionRef("deleteTask", "mutation", "todo/delete-task"),
+  createBucket: actionRef("createBucket", "mutation", "todo/create-bucket"),
+  openTasksForAdmin: queryRef("openTasksForAdmin", "todo/open-tasks-for-admin"),
+  todoMetrics: queryRef("todoMetrics", "todo/todo-metrics"),
+  settings: Object.freeze({ get: () => Object.freeze({ __sp: "global", name: "settings", op: "get" }) }),
 });

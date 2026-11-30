@@ -7,6 +7,10 @@ function liveQuery(kind, op, args, id) {
 function actionRef(name, kind, ability) {
   return Object.freeze({ __sp: "action", name, kind, ability });
 }
+function queryRef(name, ability) {
+  const fn = (input) => ({ __sp: "actionQuery", name, input: input ?? {} });
+  return Object.freeze(Object.assign(fn, { __sp: "action", name, kind: "query", ability }));
+}
 
 export const api = Object.freeze({
   stockMovements: Object.freeze({
@@ -29,14 +33,8 @@ export const api = Object.freeze({
     list: (query) => liveQuery("orders", "list", query),
     get: (id, query) => liveQuery("orders", "get", query, id),
   }),
-  actions: Object.freeze({
-    restock: actionRef("restock", "mutation", "drive-store/restock"),
-    markShipped: actionRef("markShipped", "mutation", "drive-store/mark-shipped"),
-    pendingOrders: actionRef("pendingOrders", "query", "drive-store/pending-orders"),
-  }),
-  globals: Object.freeze({
-    settings: Object.freeze({ get: () => Object.freeze({ __sp: "global", name: "settings", op: "get" }) }),
-  }),
-  files: Object.freeze({
-  }),
+  restock: actionRef("restock", "mutation", "drive-store/restock"),
+  markShipped: actionRef("markShipped", "mutation", "drive-store/mark-shipped"),
+  pendingOrders: queryRef("pendingOrders", "drive-store/pending-orders"),
+  settings: Object.freeze({ get: () => Object.freeze({ __sp: "global", name: "settings", op: "get" }) }),
 });

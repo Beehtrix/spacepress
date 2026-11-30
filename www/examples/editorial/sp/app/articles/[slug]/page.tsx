@@ -1,15 +1,16 @@
-import { Content, Link } from "spacepress/app";
+import { Content, Link, notFound } from "spacepress/app";
 import type { PageProps } from "./$types";
-import { claps } from "spacepress/server/db";
 import { ClapButton } from "../../../components/ClapButton";
 
-export const metadata = ({ item }: PageProps) => ({
-  title: item.title,
-  description: item.summary ?? undefined,
-});
+export const metadata = async ({ db, params }: PageProps) => {
+  const article = await db.articles.get({ slug: params.slug });
+  return { title: article?.title ?? "Article not found", description: article?.summary ?? undefined };
+};
 
-export default async function ArticlePage({ item }: PageProps) {
-  const row = await claps.get({ articleId: item.id });
+export default async function ArticlePage({ db, params }: PageProps) {
+  const item = await db.articles.get({ slug: params.slug });
+  if (!item) notFound();
+  const row = await db.claps.get({ articleId: item.id });
   return (
     <article>
       <p><Link href="/">← All articles</Link></p>

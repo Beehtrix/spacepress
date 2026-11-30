@@ -3,24 +3,33 @@
 import type {
   AccessCtx,
   AnyFileBucket,
-  Awaitable,
-  Database,
+  Connectors,
+  Db,
   EnqueueOptions,
   FieldAccessCtx,
   FileBucket,
   FileRule,
+  Files,
   HookCtx,
   Id,
   JobCtx,
   Locale,
+  Mail,
   MailAddress,
   MailMessage,
+  MutationCtx,
+  Once,
   PrivateFileInfo,
+  QueryCtx,
+  ReadOnlyDb,
   Role,
+  RouteCtx,
   RouteQuery,
   RouteRequest,
   RouteResponse,
   Status,
+  SystemDb,
+  SystemReadOnlyDb,
   User,
   ValidateCtx,
 } from "./index.d.ts";
@@ -28,67 +37,51 @@ import type {
 export type {
   AccessCtx,
   AnyFileBucket,
-  Database,
+  Connectors,
+  Db,
   EnqueueOptions,
   FieldAccessCtx,
   FileBucket,
   FileRule,
+  Files,
   HookCtx,
   Id,
   JobCtx,
   Locale,
+  Mail,
   MailAddress,
   MailMessage,
+  MutationCtx,
+  Once,
   PrivateFileInfo,
+  QueryCtx,
+  ReadOnlyDb,
   Role,
+  RouteCtx,
   RouteQuery,
   RouteRequest,
   RouteResponse,
   Status,
+  SystemDb,
+  SystemReadOnlyDb,
   User,
   ValidateCtx,
 };
 
-/** Trusted database handle available inside hooks, actions, routes, pages, and jobs. */
-export declare const db: Database;
+/**
+ * Database handle for async React Server Components (`sp/components/*.tsx`) and standalone helpers.
+ * Inside `query()`, `mutation()`, `job()`, `cron()`, `page.tsx`, `route.ts`, `.on()` hooks, and
+ * `access` rules, prefer the capability-typed `db` passed on `ctx` / props.
+ */
+export declare const db: Db;
 
-/** Throw from a hook, action, or route to choose the HTTP response. */
+/** Throw from a hook, query, mutation, or route to choose the HTTP response. */
 export declare class HttpError extends Error {
   /** `pointer` names the input field the error is about (`"/email"`), so a form shows it beside that field. */
   constructor(status: number, code: string, message: string, pointer?: string);
   readonly status: number;
   readonly code: string;
 }
-
-/** Run an idempotent side effect once per key inside a background job or handler. */
-export declare function once<T>(key: string, fn: () => Awaitable<T>): Promise<T>;
-
-/**
- * Email from hooks, actions, routes and jobs. `send` queues the message in the handler's
- * transaction and hands it to the site's mail transport after commit, retrying a refusal; a
- * rollback sends nothing. It resolves to the queued delivery's id, or `""` while a preview binding
- * seeds, which checks the message and queues nothing. `render` turns a React Email
- * template from `emails/` into the `html` and `text` a message carries.
- */
-export declare const mail: {
-  send(message: MailMessage): Promise<{ id: string }>;
-  /** The HTML and plain text of an `emails/` template's default export, rendered with `props`. */
-  render<P>(template: (props: P) => unknown, props: P): { html: string; text: string };
-};
-
-/**
- * Host-managed connectors (a Space's Slack, GitHub, …), reached through the host's
- * `sp_connectors_call` filter. Credentials stay with the host.
- */
-export declare const connectors: {
-  call(role: string, tool: string, args?: Record<string, unknown>): Promise<unknown>;
-  enqueue(
-    role: string,
-    tool: string,
-    args?: Record<string, unknown>,
-    options?: { key?: string; delay?: number },
-  ): Promise<{ id: string }>;
-};
 
 /** Server byte helpers backed by PHP hash and zlib. Views use only their selected bytes. */
 export declare const bytes: {

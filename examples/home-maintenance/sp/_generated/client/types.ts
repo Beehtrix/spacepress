@@ -36,7 +36,7 @@ export interface DueNextInput { days?: number }
 export type DueNextOutput = { through: string; tasks: Task[] };
 
 export interface MarkDoneInput { taskId: number; notes?: string; costCents?: number }
-export type MarkDoneOutput = { log?: DoneLog; task?: Task };
+export type MarkDoneOutput = { log: DoneLog; task: Task };
 
 export interface YearCostInput { year: number }
 export type YearCostOutput = { year: number; systems: ({ systemId: number; name: string; costCents: number })[]; totalCents: number };

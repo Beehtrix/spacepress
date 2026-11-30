@@ -11,6 +11,20 @@ export interface LiveQueryRef<T = unknown> {
   readonly __type?: T;
 }
 
+export interface LiveActionQueryRef<T = unknown> {
+  readonly __sp: "actionQuery";
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  readonly __type?: T;
+}
+
+export interface LiveGlobalRef<T = unknown> {
+  readonly __sp: "global";
+  readonly name: string;
+  readonly op: "get";
+  readonly __type?: T;
+}
+
 export interface ActionRef<Input = void, Output = unknown, Kind extends "query" | "mutation" = "mutation"> {
   readonly __sp: "action";
   readonly name: string;
@@ -18,6 +32,15 @@ export interface ActionRef<Input = void, Output = unknown, Kind extends "query" 
   readonly ability?: string;
   readonly __input?: Input;
   readonly __output?: Output;
+}
+
+export interface QueryRef<Input = void, Output = unknown> extends ActionRef<Input, Output, "query"> {
+  (input: Input): LiveActionQueryRef<Output>;
+}
+
+export interface BucketRef<Name extends string = string> {
+  readonly __sp: "bucket";
+  readonly bucket: Name;
 }
 
 export type LiveListQuery<C extends { row: unknown; filter: unknown; order: unknown; with: unknown }> = {
@@ -45,27 +68,21 @@ export declare const api: {
     readonly list: (query?: LiveListQuery<Collections["buckets"]>) => LiveQueryRef<Collections["buckets"]["row"][]>;
     readonly get: (id: number | string, query?: LiveGetQuery<Collections["buckets"]>) => LiveQueryRef<Collections["buckets"]["row"]>;
   };
-  readonly actions: {
-    readonly createTask: ActionRef<Actions["createTask"]["input"], Actions["createTask"]["output"], "mutation">;
-    readonly toggleTask: ActionRef<Actions["toggleTask"]["input"], Actions["toggleTask"]["output"], "mutation">;
-    readonly completeAndStopRecurring: ActionRef<Actions["completeAndStopRecurring"]["input"], Actions["completeAndStopRecurring"]["output"], "mutation">;
-    readonly moveTaskBucket: ActionRef<Actions["moveTaskBucket"]["input"], Actions["moveTaskBucket"]["output"], "mutation">;
-    readonly moveTaskColumn: ActionRef<Actions["moveTaskColumn"]["input"], Actions["moveTaskColumn"]["output"], "mutation">;
-    readonly toggleChecklistItem: ActionRef<Actions["toggleChecklistItem"]["input"], Actions["toggleChecklistItem"]["output"], "mutation">;
-    readonly addChecklistItem: ActionRef<Actions["addChecklistItem"]["input"], Actions["addChecklistItem"]["output"], "mutation">;
-    readonly removeChecklistItem: ActionRef<Actions["removeChecklistItem"]["input"], Actions["removeChecklistItem"]["output"], "mutation">;
-    readonly snoozeTask: ActionRef<Actions["snoozeTask"]["input"], Actions["snoozeTask"]["output"], "mutation">;
-    readonly updateTask: ActionRef<Actions["updateTask"]["input"], Actions["updateTask"]["output"], "mutation">;
-    readonly deleteTask: ActionRef<Actions["deleteTask"]["input"], Actions["deleteTask"]["output"], "mutation">;
-    readonly createBucket: ActionRef<Actions["createBucket"]["input"], Actions["createBucket"]["output"], "mutation">;
-    readonly openTasksForAdmin: ActionRef<Actions["openTasksForAdmin"]["input"], Actions["openTasksForAdmin"]["output"], "query">;
-    readonly todoMetrics: ActionRef<Actions["todoMetrics"]["input"], Actions["todoMetrics"]["output"], "query">;
-  };
-  readonly globals: {
-    readonly settings: {
-      readonly get: () => { readonly __sp: "global"; readonly name: "settings"; readonly op: "get"; readonly __type?: Globals["settings"]["row"] };
-    };
-  };
-  readonly files: {
+  readonly createTask: ActionRef<Actions["createTask"]["input"], Actions["createTask"]["output"], "mutation">;
+  readonly toggleTask: ActionRef<Actions["toggleTask"]["input"], Actions["toggleTask"]["output"], "mutation">;
+  readonly completeAndStopRecurring: ActionRef<Actions["completeAndStopRecurring"]["input"], Actions["completeAndStopRecurring"]["output"], "mutation">;
+  readonly moveTaskBucket: ActionRef<Actions["moveTaskBucket"]["input"], Actions["moveTaskBucket"]["output"], "mutation">;
+  readonly moveTaskColumn: ActionRef<Actions["moveTaskColumn"]["input"], Actions["moveTaskColumn"]["output"], "mutation">;
+  readonly toggleChecklistItem: ActionRef<Actions["toggleChecklistItem"]["input"], Actions["toggleChecklistItem"]["output"], "mutation">;
+  readonly addChecklistItem: ActionRef<Actions["addChecklistItem"]["input"], Actions["addChecklistItem"]["output"], "mutation">;
+  readonly removeChecklistItem: ActionRef<Actions["removeChecklistItem"]["input"], Actions["removeChecklistItem"]["output"], "mutation">;
+  readonly snoozeTask: ActionRef<Actions["snoozeTask"]["input"], Actions["snoozeTask"]["output"], "mutation">;
+  readonly updateTask: ActionRef<Actions["updateTask"]["input"], Actions["updateTask"]["output"], "mutation">;
+  readonly deleteTask: ActionRef<Actions["deleteTask"]["input"], Actions["deleteTask"]["output"], "mutation">;
+  readonly createBucket: ActionRef<Actions["createBucket"]["input"], Actions["createBucket"]["output"], "mutation">;
+  readonly openTasksForAdmin: QueryRef<Actions["openTasksForAdmin"]["input"], Actions["openTasksForAdmin"]["output"]>;
+  readonly todoMetrics: QueryRef<Actions["todoMetrics"]["input"], Actions["todoMetrics"]["output"]>;
+  readonly settings: {
+    readonly get: () => LiveGlobalRef<Globals["settings"]["row"]>;
   };
 };

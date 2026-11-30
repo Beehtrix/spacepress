@@ -6468,18 +6468,12 @@
           {
             "name": "orderBy",
             "in": "query",
-            "description": "Fields to sort by, comma-separated; `-` before a field sorts it descending (`-createdAt,title`). Fields: `id`, `email`, `name`, `website`, `plan`, `role`.",
+            "description": "Fields to sort by, comma-separated; `-` before a field sorts it descending (`-createdAt,title`). Fields: `id`, `website`, `plan`, `email`, `role`.",
             "schema": { "type": "string" }
           },
           { "$ref": "#/components/parameters/limit" },
           { "$ref": "#/components/parameters/offset" },
           { "$ref": "#/components/parameters/cursor" },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Words to find, each at the start of a word, in the title, the content and every text field the caller may read. Only rows the caller may read are found, in the list's own order.",
-            "schema": { "type": "string", "maxLength": 200 }
-          },
           {
             "name": "with",
             "in": "query",
@@ -6706,18 +6700,12 @@
           {
             "name": "orderBy",
             "in": "query",
-            "description": "Fields to sort by, comma-separated; `-` before a field sorts it descending (`-createdAt,title`). Fields: `id`, `email`, `name`, `website`, `plan`, `role`.",
+            "description": "Fields to sort by, comma-separated; `-` before a field sorts it descending (`-createdAt,title`). Fields: `id`, `website`, `plan`, `email`, `role`.",
             "schema": { "type": "string" }
           },
           { "$ref": "#/components/parameters/limit" },
           { "$ref": "#/components/parameters/offset" },
           { "$ref": "#/components/parameters/cursor" },
-          {
-            "name": "search",
-            "in": "query",
-            "description": "Words to find, each at the start of a word, in the title, the content and every text field the caller may read. Only rows the caller may read are found, in the list's own order.",
-            "schema": { "type": "string", "maxLength": 200 }
-          },
           {
             "name": "with",
             "in": "query",
@@ -11471,7 +11459,7 @@
           {
             "name": "kinds",
             "in": "query",
-            "description": "Only these kinds, comma-separated: `events`, `posts`, `recipes`, `handbook`, `registrations`, `activity`, `members`, `topics`, `supplies`, `supply_categories`, `supply_tags`, `orders`.",
+            "description": "Only these kinds, comma-separated: `events`, `posts`, `recipes`, `handbook`, `registrations`, `activity`, `topics`, `supplies`, `supply_categories`, `supply_tags`, `orders`.",
             "schema": { "type": "string" }
           },
           {
@@ -11507,7 +11495,6 @@
                                   "handbook",
                                   "registrations",
                                   "activity",
-                                  "members",
                                   "topics",
                                   "supplies",
                                   "supply_categories",
@@ -11525,7 +11512,6 @@
                                     { "$ref": "#/components/schemas/Handbook" },
                                     { "$ref": "#/components/schemas/Registration" },
                                     { "$ref": "#/components/schemas/Activity" },
-                                    { "$ref": "#/components/schemas/Member" },
                                     { "$ref": "#/components/schemas/Topic" },
                                     { "$ref": "#/components/schemas/Supply" },
                                     { "$ref": "#/components/schemas/SupplyCategory" },
@@ -12310,8 +12296,8 @@
         "type": "object",
         "properties": {
           "id": { "type": "integer" },
-          "title": { "type": "string" },
-          "slug": { "type": "string", "maxLength": 200 },
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": ["string", "null"], "maxLength": 200 },
           "content": { "type": ["string", "null"] },
           "excerpt": { "type": ["string", "null"] },
           "servings": { "type": "integer", "minimum": 1 },
@@ -12345,8 +12331,8 @@
       "RecipeInsert": {
         "type": "object",
         "properties": {
-          "title": { "type": "string" },
-          "slug": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 200 },
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 200 },
           "content": { "type": ["string", "null"] },
           "excerpt": { "type": ["string", "null"] },
           "servings": { "type": "integer", "minimum": 1 },
@@ -12364,8 +12350,8 @@
       "RecipePatch": {
         "type": "object",
         "properties": {
-          "title": { "type": "string" },
-          "slug": { "type": "string", "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 200 },
+          "title": { "type": "string", "minLength": 1 },
+          "slug": { "type": ["string", "null"], "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$", "maxLength": 200 },
           "content": { "type": ["string", "null"] },
           "excerpt": { "type": ["string", "null"] },
           "servings": { "type": "integer", "minimum": 1 },
@@ -12689,10 +12675,9 @@
         "type": "object",
         "properties": {
           "id": { "type": "integer" },
-          "email": { "type": "string", "maxLength": 191 },
-          "name": { "type": "string", "maxLength": 80 },
           "website": { "type": ["string", "null"], "format": "uri" },
           "plan": { "type": "string", "enum": ["free", "supporter"] },
+          "email": { "type": "string", "maxLength": 191 },
           "role": {
             "type": "string",
             "enum": ["guest", "subscriber", "author", "editor", "admin"],
@@ -12708,22 +12693,20 @@
       "MemberInsert": {
         "type": "object",
         "properties": {
-          "email": { "type": "string", "maxLength": 191 },
-          "name": { "type": "string", "maxLength": 80 },
           "website": { "type": ["string", "null"] },
           "plan": { "type": "string", "enum": ["free", "supporter"] },
+          "email": { "type": "string", "maxLength": 191 },
           "role": { "type": "string", "enum": ["guest", "subscriber", "author", "editor", "admin"] },
           "password": { "type": "string" }
         },
-        "required": ["email", "name"]
+        "required": ["email"]
       },
       "MemberPatch": {
         "type": "object",
         "properties": {
-          "email": { "type": "string", "maxLength": 191 },
-          "name": { "type": "string", "maxLength": 80 },
           "website": { "type": ["string", "null"] },
           "plan": { "type": "string", "enum": ["free", "supporter"] },
+          "email": { "type": "string", "maxLength": 191 },
           "role": { "type": "string", "enum": ["guest", "subscriber", "author", "editor", "admin"] },
           "password": { "type": "string" }
         }
@@ -12732,10 +12715,9 @@
         "type": "object",
         "properties": {
           "id": { "$ref": "#/components/schemas/IntegerFilter" },
-          "email": { "$ref": "#/components/schemas/StringFilter" },
-          "name": { "$ref": "#/components/schemas/StringFilter" },
           "website": { "$ref": "#/components/schemas/StringFilter" },
           "plan": { "$ref": "#/components/schemas/StringFilter" },
+          "email": { "$ref": "#/components/schemas/StringFilter" },
           "role": { "$ref": "#/components/schemas/StringFilter" },
           "registrations": { "type": "object", "description": "A filter on the related rows." },
           "AND": {
@@ -13415,11 +13397,11 @@
         "type": "object",
         "properties": {
           "id": { "type": "integer" },
-          "email": { "type": "string", "maxLength": 191 },
-          "name": { "type": "string" },
           "website": { "type": ["string", "null"], "format": "uri" },
           "plan": { "type": "string", "enum": ["free", "supporter"] },
-          "role": { "type": "string", "enum": ["guest", "subscriber", "author", "editor", "admin"] }
+          "email": { "type": "string", "maxLength": 191 },
+          "role": { "type": "string", "enum": ["guest", "subscriber", "author", "editor", "admin"] },
+          "name": { "type": "string" }
         },
         "required": ["id", "name", "role"]
       }

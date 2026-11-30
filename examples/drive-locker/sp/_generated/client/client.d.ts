@@ -948,18 +948,15 @@ export type ContentOrder = Partial<Record<"id" | "ownerId" | "driveId" | "descri
 export interface Member {
 	id: Id<"members">;
 	email: string;
-	name: string;
 	role: "guest" | "subscriber" | "author" | "editor" | "admin";
 }
 export interface MemberInsert {
 	email: string;
-	name: string;
 	role?: "guest" | "subscriber" | "author" | "editor" | "admin";
 	password?: string;
 }
 export interface MemberPatch {
 	email?: string;
-	name?: string;
 	role?: "guest" | "subscriber" | "author" | "editor" | "admin";
 	password?: string;
 }
@@ -978,22 +975,6 @@ export interface MemberFilter {
 		isNotNull?: true;
 	};
 	email?: string | null | {
-		eq?: string | null;
-		ne?: string | null;
-		gt?: string;
-		gte?: string;
-		lt?: string;
-		lte?: string;
-		in?: string[];
-		notIn?: string[];
-		like?: string;
-		ilike?: string;
-		notLike?: string;
-		notIlike?: string;
-		isNull?: true;
-		isNotNull?: true;
-	};
-	name?: string | null | {
 		eq?: string | null;
 		ne?: string | null;
 		gt?: string;
@@ -1029,7 +1010,7 @@ export interface MemberFilter {
 	OR?: MemberFilter[];
 	NOT?: MemberFilter;
 }
-export type MemberOrder = Partial<Record<"id" | "email" | "name" | "role", "asc" | "desc">> | string;
+export type MemberOrder = Partial<Record<"id" | "email" | "role", "asc" | "desc">> | string;
 export interface LogHealthInput {
 	driveId: number;
 	readOn: string;

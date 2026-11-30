@@ -48,7 +48,7 @@ Server handlers can import `node:buffer`, `node:crypto`, `node:events`, `node:pa
 import { query } from "spacepress";
 import { createHash } from "node:crypto";
 
-export const checksum = query({}, ({ text }: { text: string }) => {
+export const checksum = query({}, (_ctx, { text }: { text: string }) => {
 	return createHash("sha256").update(text).digest("hex") as string;
 });
 ```
@@ -156,7 +156,7 @@ import type { MoneyFormat } from "spacepress/server";
 
 const euros: MoneyFormat = { scale: 2, decimalSeparator: ",", groupSeparator: "." };
 
-export const previewPrices = query({ access: "editor" }, async ({ text }: { text: string }) => {
+export const previewPrices = query({ access: "editor" }, async (_ctx, { text }: { text: string }) => {
   return parseCsv(text, ";").map((row) => {
     const [label, price] = row;
     if (row.length !== 2 || !label || price === undefined) {

@@ -694,24 +694,28 @@ function locations__tick()
     return null;
 }
 
-function locations__beforeCreate(\SpacePress\JsObject $data)
+function locations__beforeCreate(\SpacePress\JsObject $ctx)
 {
+    $data = $ctx->p['data'];
     $data->p['name'] = Js::trim($data->p['name'] ?? null);
     if ($data->p['name'] !== 'forget-code') {
         $data->p['code'] = strtoupper(Js::slice($data->p['name'], 0, 3));
     }
 }
 
-function items__beforeCreate($data)
+function items__beforeCreate(\SpacePress\JsObject $ctx)
 {
+    $data = $ctx->p['data'];
     if (!array_key_exists('name', $data->p)) {
         throw new \LogicException('beforeCreate ran without a required field');
     }
     return new \SpacePress\JsObject([...$data->p, 'name' => ucfirst($data->p['name'])]);
 }
 
-function items__afterUpdate($row, $previous)
+function items__afterUpdate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
+    $previous = $ctx->p['previous'];
     db()->insert('logs', ['message' => "item {$row->p['id']} qty {$previous->p['qty']}->{$row->p['qty']}"]);
     if ($row->p['qty'] < 0) {
         throw new JsError('qty cannot go negative');
@@ -719,8 +723,9 @@ function items__afterUpdate($row, $previous)
 }
 
 // Self-recursive: "loop:N" writes "loop:N-1" until 0.
-function logs__afterCreate($row)
+function logs__afterCreate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
     if (preg_match('/^loop:(\d+)$/', $row->p['message'], $m) && (int) $m[1] > 0) {
         db()->insert('logs', ['message' => 'loop:' . ((int) $m[1] - 1)]);
     }
@@ -797,7 +802,7 @@ function labels__access__read($ctx)
     return ($ctx->p['user'] ?? null) === null ? ['secret' => false] : true;
 }
 
-function action__restock($input)
+function action__restock($ctx, $input)
 {
     $item = db()->findFirst('items', ['where' => ['id' => $input->p['itemId']]])
         ?? throw new HttpError(404, 'not_found', 'No such item');
@@ -2204,7 +2209,7 @@ $r = http( 'DELETE', "/items/{$widget['id']}" );
 eq( 'DELETE returns the deleted row', array( $r['status'], $r['json']['data']['name'] ?? null, $r['json']['data']['qty'] ?? null ), array( 200, 'Widget', 12 ) );
 $isProblem( 'deleted row is gone', http( 'GET', "/items/{$widget['id']}" ), 404, 'not_found' );
 
-// ================================================================ afterPublish (spec §2.8)
+// ================================================================ onPublish (spec §2.8)
 
 // A collection's item became published: created published, updated from a draft, or its scheduled
 // time came. Updating an already-published item, or a draft, doesn't run it.
@@ -2233,7 +2238,7 @@ $isProblem( 'deleted row is gone', http( 'GET', "/items/{$widget['id']}" ), 404,
 				'editor'     => false,
 				'table'      => 'sp_ap_bulletins',
 				'hooks'      => array(
-					'afterPublish' => static function ( array $row ) use ( &$seen ): void {
+					'onPublish' => static function ( array $row ) use ( &$seen ): void {
 									$seen[] = $row['title']; },
 				),
 				'columns'    => array(
@@ -2279,7 +2284,7 @@ $isProblem( 'deleted row is gone', http( 'GET', "/items/{$widget['id']}" ), 404,
 	$db->promoteDue();
 	$wp->exec( "UPDATE {prefix}sp_ap_bulletins SET `publishedAt` = '" . gmdate( 'Y-m-d\\TH:i:s.000\\Z', time() - 60 ) . "' WHERE `id` = " . (int) $later['id'] );
 	$db->promoteDue();
-	eq( 'afterPublish runs once per item that became published, scheduled ones when they come due', $seen, array( 'live', 'draft, edited', 'later' ) );
+	eq( 'onPublish runs once per item that became published, scheduled ones when they come due', $seen, array( 'live', 'draft, edited', 'later' ) );
 } )();
 
 // ================================================================ relation filters respect the target's read access
@@ -3757,7 +3762,8 @@ eq(
 	eval(
 		<<<'CODE'
 namespace SpacePressApp;
-function refs__before($data, $ctx) {
+function refs__before(\SpacePress\JsObject $ctx) {
+    $data = $ctx->p['data'];
     if ($data !== $ctx->p['data']) throw new \RuntimeException('before alias');
     if ($data->p['meta'] instanceof \SpacePress\JsObject && isset($data->p['meta']->p['x'])) $data->p['meta']->p['x'] = 2;
 }
@@ -3770,10 +3776,11 @@ function refs__validate($value, $ctx) {
     }
     return true;
 }
-function refs__after($row) {
+function refs__after(\SpacePress\JsObject $ctx) {
+    $row = $ctx->p['row'];
     if ($row->p['meta'] instanceof \SpacePress\JsObject && isset($row->p['meta']->p['x'])) $row->p['meta']->p['x'] = 100;
 }
-function refs__input($input, $ctx) { return $input->p['info']->p['extra']; }
+function refs__input($ctx, $input) { return $input->p['info']->p['extra']; }
 CODE
 	);
 	$columns = array(

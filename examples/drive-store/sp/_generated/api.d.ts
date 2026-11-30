@@ -11,6 +11,20 @@ export interface LiveQueryRef<T = unknown> {
   readonly __type?: T;
 }
 
+export interface LiveActionQueryRef<T = unknown> {
+  readonly __sp: "actionQuery";
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  readonly __type?: T;
+}
+
+export interface LiveGlobalRef<T = unknown> {
+  readonly __sp: "global";
+  readonly name: string;
+  readonly op: "get";
+  readonly __type?: T;
+}
+
 export interface ActionRef<Input = void, Output = unknown, Kind extends "query" | "mutation" = "mutation"> {
   readonly __sp: "action";
   readonly name: string;
@@ -18,6 +32,15 @@ export interface ActionRef<Input = void, Output = unknown, Kind extends "query" 
   readonly ability?: string;
   readonly __input?: Input;
   readonly __output?: Output;
+}
+
+export interface QueryRef<Input = void, Output = unknown> extends ActionRef<Input, Output, "query"> {
+  (input: Input): LiveActionQueryRef<Output>;
+}
+
+export interface BucketRef<Name extends string = string> {
+  readonly __sp: "bucket";
+  readonly bucket: Name;
 }
 
 export type LiveListQuery<C extends { row: unknown; filter: unknown; order: unknown; with: unknown }> = {
@@ -57,16 +80,10 @@ export declare const api: {
     readonly list: (query?: LiveListQuery<Collections["orders"]>) => LiveQueryRef<Collections["orders"]["row"][]>;
     readonly get: (id: number | string, query?: LiveGetQuery<Collections["orders"]>) => LiveQueryRef<Collections["orders"]["row"]>;
   };
-  readonly actions: {
-    readonly restock: ActionRef<Actions["restock"]["input"], Actions["restock"]["output"], "mutation">;
-    readonly markShipped: ActionRef<Actions["markShipped"]["input"], Actions["markShipped"]["output"], "mutation">;
-    readonly pendingOrders: ActionRef<Actions["pendingOrders"]["input"], Actions["pendingOrders"]["output"], "query">;
-  };
-  readonly globals: {
-    readonly settings: {
-      readonly get: () => { readonly __sp: "global"; readonly name: "settings"; readonly op: "get"; readonly __type?: Globals["settings"]["row"] };
-    };
-  };
-  readonly files: {
+  readonly restock: ActionRef<Actions["restock"]["input"], Actions["restock"]["output"], "mutation">;
+  readonly markShipped: ActionRef<Actions["markShipped"]["input"], Actions["markShipped"]["output"], "mutation">;
+  readonly pendingOrders: QueryRef<Actions["pendingOrders"]["input"], Actions["pendingOrders"]["output"]>;
+  readonly settings: {
+    readonly get: () => LiveGlobalRef<Globals["settings"]["row"]>;
   };
 };

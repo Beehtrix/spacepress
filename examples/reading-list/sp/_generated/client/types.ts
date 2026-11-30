@@ -26,7 +26,7 @@ export interface ReadFilter { id?: number | null | { eq?: number | null; ne?: nu
 export type ReadOrder = Partial<Record<"id" | "bookId" | "minutes" | "finishedAt" | "ownerId" | "author" | "createdAt" | "updatedAt" | "deletedAt" | "deletedBy", "asc" | "desc">> | string;
 
 export interface LogReadInput { bookId: number; minutes: number }
-export type LogReadOutput = Read | null;
+export type LogReadOutput = Read;
 
 export interface Collections {
   books: { row: Book; insert: BookInsert; patch: BookPatch; with: BookWith; filter: BookFilter; order: BookOrder };

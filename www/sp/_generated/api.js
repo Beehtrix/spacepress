@@ -7,6 +7,10 @@ function liveQuery(kind, op, args, id) {
 function actionRef(name, kind, ability) {
   return Object.freeze({ __sp: "action", name, kind, ability });
 }
+function queryRef(name, ability) {
+  const fn = (input) => ({ __sp: "actionQuery", name, input: input ?? {} });
+  return Object.freeze(Object.assign(fn, { __sp: "action", name, kind: "query", ability }));
+}
 
 export const api = Object.freeze({
   docs: Object.freeze({
@@ -25,12 +29,6 @@ export const api = Object.freeze({
     list: (query) => liveQuery("examples", "list", query),
     get: (id, query) => liveQuery("examples", "get", query, id),
   }),
-  actions: Object.freeze({
-    share: actionRef("share", "mutation", "spacepress-site/share"),
-    refreshStarsNow: actionRef("refreshStarsNow", "mutation", "spacepress-site/refresh-stars-now"),
-  }),
-  globals: Object.freeze({
-  }),
-  files: Object.freeze({
-  }),
+  share: actionRef("share", "mutation", "spacepress-site/share"),
+  refreshStarsNow: actionRef("refreshStarsNow", "mutation", "spacepress-site/refresh-stars-now"),
 });

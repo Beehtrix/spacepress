@@ -1,11 +1,11 @@
 import { Code, ProjectExplorer, Sandbox, Tree } from "../Code";
 
 const PROJECT_TREE = `my-app/
-  spacepress.config.ts   Config entry & re-exports
-  tsconfig.json          TypeScript paths ("spacepress", "spacepress/server/db")
+  spacepress.config.ts   Project config
+  tsconfig.json          TypeScript paths ("spacepress", "spacepress/server")
   sp/
     schema.ts            Collections, SQL tables, globals, taxonomies
-    server.ts            Queries, mutations, background jobs
+    server.ts            Queries, mutations, jobs, and WordPress hooks
     app/
       layout.tsx         Root layout & shared metadata
       page.tsx           Home page (/)
@@ -13,82 +13,77 @@ const PROJECT_TREE = `my-app/
       posts/[slug]/page.tsx  Dynamic item route
       api/feed.json/route.ts Custom HTTP route
     components/          Server & "use client" components
-    wp-hooks/            Typed WordPress core actions & filters
     _generated/          db.d.ts, api.js, types/ ($types per route), client/, migrations/
     dist/wp-content/     Built WordPress plugins (ready to deploy)
   content/               Markdown/JSON files synced with WordPress
   emails/                React Email templates rendered by mail.render()
   public/                Static assets served at site root`;
 
-const COMPILER_SANDBOX = `import { collection, table, text, integer, slug, ref, mutation, defineConfig } from "spacepress";
-import { db } from "spacepress/server";
+const COMPILER_SANDBOX = `import { collection, table, mutation, defineConfig, f } from "spacepress";
 
 export const guides = collection({
-  title: text().min(1).max(120),
-  slug: slug({ source: "title" }).optional(),
+  title: f.text().min(1).max(120),
+  slug: f.slug({ source: "title" }).optional(),
 }, {
   label: "Guides",
-  url: "/guides/:slug",
   access: { read: "anyone", create: "editor", update: "editor", delete: "editor" },
 });
 
 export const votes = table({
-  guideId: ref(guides).onDelete("cascade"),
-  score: integer().min(1).max(5),
+  guideId: f.ref(guides).onDelete("cascade"),
+  score: f.integer().min(1).max(5),
 }, {
   access: { read: "anyone", create: "anyone", update: "admin", delete: "admin" },
 });
 
-export const rateGuide = mutation({ access: "anyone" }, async ({ guideId, score }: { guideId: number; score: number }) => {
-  const [row] = await db.insert(votes).values({ guideId, score }).returning();
-  return row;
+export const rateGuide = mutation({ access: "anyone" }, async ({ db }, { guideId, score }: { guideId: number; score: number }) => {
+  return await db.votes.create({ guideId, score });
 });
 
-export default defineConfig({ name: "guide-demo" });`;
+export default defineConfig({ name: "guide-demo", permalinks: { guides: "/guides/[slug]" } });`;
 
-const MIGRATION_BASE_GUIDE = `import { table, text, boolean, defineConfig } from "spacepress";
+const MIGRATION_BASE_GUIDE = `import { table, defineConfig, f } from "spacepress";
 
 export const bookmarks = table({
-  title: text().max(140),
-  url: text().max(191),
-  archived: boolean().default(false),
+  title: f.text().max(140),
+  url: f.text().max(191),
+  archived: f.boolean().default(false),
 });
 
 export default defineConfig({ name: "bookmarks" });`;
 
-const MIGRATION_EVOLVED_GUIDE = `import { table, text, boolean, select, integer, timestamp, defineConfig } from "spacepress";
+const MIGRATION_EVOLVED_GUIDE = `import { table, defineConfig, f } from "spacepress";
 
 // Try adding a column, or rename \`title\` to \`label: text().max(140).column("title")\` (no SQL needed)
 export const bookmarks = table({
-  title: text().max(140),
-  url: text().max(191).unique(),
-  category: select(["docs", "article", "tool"]).default("article"),
-  rating: integer().min(1).max(5).optional(),
-  archived: boolean().default(false),
-  updatedAt: timestamp().defaultNow().$onUpdate(() => new Date()),
+  title: f.text().max(140),
+  url: f.text().max(191).unique(),
+  category: f.select(["docs", "article", "tool"]).default("article"),
+  rating: f.integer().min(1).max(5).optional(),
+  archived: f.boolean().default(false),
+  updatedAt: f.timestamp().defaultNow().onUpdate(() => new Date()),
 }).index(["category", "archived"]);
 
 export default defineConfig({ name: "bookmarks" });`;
 
-const ACCESS_SANDBOX = `import {
-  collection, table, userProjection, text, email, integer, select, ref, defineConfig,
-} from "spacepress";
+const ACCESS_SANDBOX = `import { collection, defineConfig, extend, f, table } from "spacepress";
 
 const STAFF = ["author", "editor", "admin"];
 
-export const profiles = userProjection({
-  email: email().unique().max(191),
-  displayName: text().max(80),
-  plan: select(["free", "pro"]).default("free"),
-}, {
+export const profiles = extend("users", {
+  fields: {
+    email: f.email().unique().max(191),
+    displayName: f.text().max(80),
+    plan: f.select(["free", "pro"]).default("free"),
+  },
   access: { read: "self", create: "anyone", update: "self", delete: "admin" },
 });
 
 export const projects = collection({
-  title: text().min(1).max(120),
-  ownerId: integer(),
+  title: f.text().min(1).max(120),
+  ownerId: f.integer(),
   // Field-level access: never exposed to non-staff readers
-  budgetNotes: text({ multiline: true })
+  budgetNotes: f.text({ multiline: true })
     .access({ read: "editor", create: "editor", update: "editor" })
     .optional(),
 }, {
@@ -102,8 +97,8 @@ export const projects = collection({
 });
 
 export const comments = table({
-  projectId: ref(projects).onDelete("cascade"),
-  body: text({ multiline: true })
+  projectId: f.ref(projects).onDelete("cascade"),
+  body: f.text({ multiline: true })
     .min(2)
     .max(2000)
     .validate((v) => v.includes("http://") ? "Use https:// links only" : true),
@@ -221,15 +216,15 @@ export function Part1Foundation() {
               <tr>
                 <td><code>global(fields, opts)</code></td>
                 <td>Singleton WordPress options record</td>
-                <td>Site settings, navigation links, banner copy, feature flags (<code>db.globals.&lt;key&gt;</code>)</td>
+                <td>Site settings, navigation links, banner copy, feature flags (<code>db.&lt;key&gt;</code>)</td>
               </tr>
               <tr>
-                <td><code>wp.posts.extend()</code> / <code>.clone()</code></td>
-                <td>WordPress built-in <code>post</code> type (or cloned CPT)</td>
+                <td><code>extend(&quot;posts&quot;, options)</code></td>
+                <td>WordPress built-in <code>post</code> type</td>
                 <td>Extending native WordPress blog posts with typed custom fields, URL pattern, and sync</td>
               </tr>
               <tr>
-                <td><code>userProjection(fields, opts)</code></td>
+                <td><code>extend(&quot;users&quot;, options)</code></td>
                 <td><code>wp_users</code> + <code>wp_usermeta</code></td>
                 <td>Typed member profiles and account attributes without creating a duplicate user table</td>
               </tr>
@@ -244,7 +239,7 @@ export function Part1Foundation() {
 
         <h3>Field Builders &amp; Modifiers</h3>
         <p>
-          Every field is <strong>required (NOT NULL) by default</strong> unless marked <code>.optional()</code>. Defaults (<code>.default()</code>, <code>.defaultNow()</code>, <code>.$default()</code>, <code>.$onUpdate()</code>) make fields omittable on insert.
+          Every field is <strong>required (NOT NULL) by default</strong> unless marked <code>.optional()</code>. Defaults (<code>.default()</code>, <code>.defaultNow()</code>, <code>.default()</code>, <code>.onUpdate()</code>) make fields omittable on insert.
         </p>
         <div className="sp-table-wrap">
           <table className="sp-table">
@@ -258,17 +253,17 @@ export function Part1Foundation() {
             <tbody>
               <tr>
                 <td>Scalars</td>
-                <td><code>text(&#123; multiline? &#125;)</code>, <code>integer()</code>, <code>number()</code>, <code>boolean()</code>, <code>date()</code>, <code>timestamp()</code>, <code>json&lt;T&gt;()</code></td>
-                <td><code>.optional()</code>, <code>.default(v)</code>, <code>.defaultNow()</code>, <code>.$default(fn)</code>, <code>.$onUpdate(fn)</code>, <code>.unique()</code>, <code>.min(n)</code>, <code>.max(n)</code>, <code>.pattern(/re/)</code></td>
+                <td><code>f.text(&#123; multiline? &#125;)</code>, <code>f.integer()</code>, <code>number()</code>, <code>f.boolean()</code>, <code>date()</code>, <code>f.timestamp()</code>, <code>json&lt;T&gt;()</code></td>
+                <td><code>.optional()</code>, <code>.default(v)</code>, <code>.defaultNow()</code>, <code>.default(fn)</code>, <code>.onUpdate(fn)</code>, <code>.unique()</code>, <code>.min(n)</code>, <code>.max(n)</code>, <code>.pattern(/re/)</code></td>
               </tr>
               <tr>
                 <td>Semantic &amp; Editorial</td>
-                <td><code>email()</code>, <code>url()</code>, <code>slug(&#123; source &#125;)</code>, <code>richText()</code>, <code>select([...])</code></td>
-                <td><code>select([...]).many()</code> (JSON list filtered with <code>&#123; has: x &#125;</code>), <code>.validate((v, ctx) =&gt; ...)</code></td>
+                <td><code>f.email()</code>, <code>url()</code>, <code>f.slug(&#123; source &#125;)</code>, <code>richText()</code>, <code>f.select([...])</code></td>
+                <td><code>f.select([...]).many()</code> (JSON list filtered with <code>&#123; has: x &#125;</code>), <code>.validate((v, ctx) =&gt; ...)</code></td>
               </tr>
               <tr>
                 <td>Media, Files &amp; Relations</td>
-                <td><code>media(&#123; accept &#125;)</code>, <code>file(bucket)</code>, <code>ref(kind)</code>, <code>terms(tax)</code></td>
+                <td><code>media(&#123; accept &#125;)</code>, <code>file(bucket)</code>, <code>f.ref(kind)</code>, <code>terms(tax)</code></td>
                 <td><code>.many()</code>, <code>.onDelete(&quot;cascade&quot; | &quot;restrict&quot; | &quot;setNull&quot;)</code>, <code>.reverse(&quot;name&quot;)</code></td>
               </tr>
               <tr>
@@ -309,25 +304,16 @@ export function Part1Foundation() {
         <span className="sp-guide-num">04</span>
         <h2>Queries, Mutations, Validation &amp; Declarative Access Rules</h2>
         <p>
-          SpacePress provides two database interfaces so authorization is always explicit:
+          Pages and server handlers receive <code>db</code> in their context. Calls such as <code>db.posts.paginate()</code> enforce the visitor&apos;s access rules, draft visibility, and field permissions. Use <code>db.system</code> for trusted work. Queries and pages have read-only database access, and jobs run as the system.
         </p>
-        <ul>
-          <li>
-            <strong>Visitor-scoped Kind API (<code>import &#123; posts &#125; from &quot;spacepress/server/db&quot;</code>):</strong> Every call (<code>list</code>, <code>paginate</code>, <code>get</code>, <code>count</code>, <code>create</code>, <code>update</code>, <code>delete</code>) enforces the current visitor&apos;s access rules, draft visibility, and field masks. Use <code>posts.system.*</code> only when intentionally escalating to trusted system access.
-          </li>
-          <li>
-            <strong>Trusted Database API (<code>import &#123; db &#125; from &quot;spacepress/server&quot;</code>):</strong> Drizzle-inspired relational queries (<code>db.query.&lt;kind&gt;.findMany()</code>, <code>findFirst()</code>), writes (<code>db.insert()</code>, <code>db.update()</code>, <code>db.delete()</code> with <code>.returning()</code>), and <code>db.globals.&lt;key&gt;.get()</code> / <code>.update()</code>. Ideal inside hooks, background jobs, and mutations that already checked their caller. Access rules may also run read-only <code>db.query</code> lookups, memoized per request.
-          </li>
-        </ul>
 
         <Code
           file="query-examples.ts"
-          note="Visitor-scoped vs trusted queries"
+          note="Visitor and system reads"
           code={`import { db } from "spacepress/server";
-import { posts } from "spacepress/server/db";
 
 // Visitor-scoped: enforces read rules, draft visibility & field masks
-const { rows, cursor } = await posts.paginate({
+const { rows, cursor } = await db.posts.paginate({
   where: { tags: { has: "release" } },
   orderBy: { publishedAt: "desc" },
   with: { authorId: true, cover: true },
@@ -335,9 +321,8 @@ const { rows, cursor } = await posts.paginate({
 });
 
 // Trusted system query inside a mutation or background job
-const draftCount = await db.query.posts.findMany({
+const draftCount = await db.system.posts.count({
   where: { OR: [{ status: "draft" }, { status: "scheduled" }] },
-  columns: { id: true },
 });`}
         />
 

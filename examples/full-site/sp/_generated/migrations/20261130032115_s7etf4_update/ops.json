@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "id": "20261130032115_s7etf4_update",
+  "ops": [
+    {
+      "op": "updateTableMeta",
+      "table": "cheers",
+      "meta": {
+        "removeQueried": [
+          "id"
+        ]
+      }
+    }
+  ]
+}

@@ -49,7 +49,7 @@ $schema['actions']['lookup'] = array(
 // What `spacepress build` writes for connectors.enqueue(...) and connectors.call(...) (tests/spacepress_cutover.rs).
 $functions = file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function action__ship(\SpacePress\JsObject $input, $ctx)
+function action__ship($ctx, \SpacePress\JsObject $input)
 {
     $queued = \SpacePress\Connectors::enqueue('fulfilment', 'create_shipment', new \SpacePress\JsObject(['order' => $input->p['order']]), new \SpacePress\JsObject(['key' => 'ship-' . $input->p['order']]));
     if (($input->p['fail'] ?? false) === true) {
@@ -58,7 +58,7 @@ function action__ship(\SpacePress\JsObject $input, $ctx)
     return $queued->p['id'];
 }
 
-function action__lookup(\SpacePress\JsObject $input, $ctx)
+function action__lookup($ctx, \SpacePress\JsObject $input)
 {
     return \SpacePress\Connectors::call('crm', 'find', new \SpacePress\JsObject(['q' => $input->p['q']]));
 }

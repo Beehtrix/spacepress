@@ -113,7 +113,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Doc" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -412,7 +417,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/RevisionSummary" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -1434,7 +1444,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Post" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -1727,7 +1742,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/RevisionSummary" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -2737,7 +2757,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Share" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -2997,7 +3022,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/RevisionSummary" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -3213,7 +3243,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Example" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -3475,7 +3510,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/RevisionSummary" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -3769,7 +3809,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/WordPressPage" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -4068,7 +4113,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/WordPressComment" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -4317,7 +4367,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/WordPressTerm" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -4575,7 +4630,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/WordPressTerm" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -4833,7 +4893,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/Media" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -5062,7 +5127,12 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/WordPressUser" }
                     },
-                    "cursor": { "type": ["string", "null"] }
+                    "cursor": { "type": ["string", "null"] },
+                    "total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "Visible rows matching the query before pagination, when the controller supplies this count."
+                    }
                   },
                   "required": ["data", "cursor"]
                 }
@@ -5132,6 +5202,14 @@
           { "bearer": [] }
         ],
         "description": "The menu in each theme location, as a tree.\n\nAccess: Anyone may do this, signed in or not.",
+        "parameters": [
+          {
+            "name": "details",
+            "in": "query",
+            "description": "Include WordPress menu and item IDs and link attributes.",
+            "schema": { "type": "string", "enum": ["1"] }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The menus.",
@@ -5174,6 +5252,12 @@
             "required": true,
             "description": "The theme location, for example `primary`.",
             "schema": { "type": "string" }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "description": "Include WordPress menu and item IDs and link attributes.",
+            "schema": { "type": "string", "enum": ["1"] }
           }
         ],
         "responses": {
@@ -6267,6 +6351,10 @@
         "properties": {
           "label": { "type": ["string", "null"] },
           "url": { "type": ["string", "null"] },
+          "id": { "type": "integer" },
+          "titleAttr": { "type": ["string", "null"] },
+          "cssClasses": { "type": ["string", "null"] },
+          "target": { "type": ["string", "null"] },
           "item": {
             "type": ["object", "null"],
             "properties": {
@@ -6284,6 +6372,8 @@
         "type": "object",
         "properties": {
           "location": { "type": "string" },
+          "id": { "type": "integer" },
+          "label": { "type": ["string", "null"] },
           "items": {
             "type": "array",
             "items": { "$ref": "#/components/schemas/MenuItem" }

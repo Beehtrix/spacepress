@@ -110,8 +110,10 @@ function riddles__access__update(\SpacePress\JsObject $ctx)
     return $user !== null && in_array(\SpacePress\Js::prop($user, 'role'), ['editor', 'admin'], true);
 }
 
-function posts__afterUpdate(\SpacePress\JsObject $row, \SpacePress\JsObject $previous, \SpacePress\JsObject $ctx)
+function posts__afterUpdate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
+    $previous = $ctx->p['previous'];
     $user = \SpacePress\Js::prop($ctx, 'user');
     \SpacePress\db()->insert('comments', ['postId' => $row->p['id'], 'name' => 'afterUpdate',
         'body' => $previous->p['title'] . ' -> ' . $row->p['title'] . ' by ' . ($user === null ? 'nobody' : \SpacePress\Js::prop($user, 'name'))]);

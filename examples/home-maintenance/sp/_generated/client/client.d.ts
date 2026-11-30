@@ -896,8 +896,8 @@ export interface MarkDoneInput {
 	costCents?: number;
 }
 export type MarkDoneOutput = {
-	log?: DoneLog;
-	task?: Task;
+	log: DoneLog;
+	task: Task;
 };
 export interface YearCostInput {
 	year: number;

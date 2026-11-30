@@ -4,7 +4,7 @@ export {};
 
 declare module "spacepress/app" {
   interface Routes {
-    "docs/[...path]": { path: `/docs/${string}`; params: { path: string[] }; item: import("spacepress").RegisteredKinds extends { docs: { $inferSelect: infer R } } ? R : Record<string, unknown> };
+    "docs/[...path]": { path: `/docs/${string}`; params: { path: string[] } };
     "/": { path: `/`; params: {  } };
   }
 }

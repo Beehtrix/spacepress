@@ -233,7 +233,7 @@ impl Candidate {
                 ("", "", String::new())
             };
             let handler = format!(
-                "{request_type}import document from \"{up}astro-dist/{path}?raw\";\n\nexport const guard = \"anyone\";\n\nexport function GET({parameter}) {{\n{redirect}  return {{ status: {status}, headers: {{ \"content-type\": \"text/html; charset=utf-8\" }}, body: document }};\n}}\n"
+                "{request_type}import document from \"{up}astro-dist/{path}?raw\";\n\nexport const access = \"anyone\";\n\nexport function GET({parameter}) {{\n{redirect}  return {{ status: {status}, headers: {{ \"content-type\": \"text/html; charset=utf-8\" }}, body: document }};\n}}\n"
             );
             self.sources
                 .insert(Path::new("sp/app").join(route).join("route.ts"), handler);

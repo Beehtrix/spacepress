@@ -4,7 +4,7 @@ export {};
 
 declare module "spacepress/app" {
   interface Routes {
-    "drives/[slug]": { path: `/drives/${string}`; params: { slug: string }; item: import("spacepress").RegisteredKinds extends { drives: { $inferSelect: infer R } } ? R : Record<string, unknown> };
+    "drives/[slug]": { path: `/drives/${string}`; params: { slug: string } };
     "cart": { path: `/cart`; params: {  } };
     "checkout": { path: `/checkout`; params: {  } };
     "source": { path: `/source`; params: {  } };

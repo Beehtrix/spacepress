@@ -7,6 +7,10 @@ function liveQuery(kind, op, args, id) {
 function actionRef(name, kind, ability) {
   return Object.freeze({ __sp: "action", name, kind, ability });
 }
+function queryRef(name, ability) {
+  const fn = (input) => ({ __sp: "actionQuery", name, input: input ?? {} });
+  return Object.freeze(Object.assign(fn, { __sp: "action", name, kind: "query", ability }));
+}
 
 export const api = Object.freeze({
   places: Object.freeze({
@@ -29,15 +33,9 @@ export const api = Object.freeze({
     list: (query) => liveQuery("members", "list", query),
     get: (id, query) => liveQuery("members", "get", query, id),
   }),
-  actions: Object.freeze({
-    logHealth: actionRef("logHealth", "mutation", "drive-locker/log-health"),
-    whereIs: actionRef("whereIs", "query", "drive-locker/where-is"),
-    capacityReport: actionRef("capacityReport", "query", "drive-locker/capacity-report"),
-    warrantyExpiring: actionRef("warrantyExpiring", "query", "drive-locker/warranty-expiring"),
-    retire: actionRef("retire", "mutation", "drive-locker/retire"),
-  }),
-  globals: Object.freeze({
-  }),
-  files: Object.freeze({
-  }),
+  logHealth: actionRef("logHealth", "mutation", "drive-locker/log-health"),
+  whereIs: queryRef("whereIs", "drive-locker/where-is"),
+  capacityReport: queryRef("capacityReport", "drive-locker/capacity-report"),
+  warrantyExpiring: queryRef("warrantyExpiring", "drive-locker/warranty-expiring"),
+  retire: actionRef("retire", "mutation", "drive-locker/retire"),
 });

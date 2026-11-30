@@ -1622,7 +1622,33 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "data": {}
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": ["number", "null"] },
+                        "bookId": { "type": ["number", "null"] },
+                        "minutes": { "type": ["number", "null"] },
+                        "finishedAt": { "type": "string" },
+                        "ownerId": { "type": ["number", "null"] },
+                        "author": { "type": ["number", "null"] },
+                        "createdAt": { "type": "string" },
+                        "updatedAt": { "type": "string" },
+                        "deletedAt": { "type": ["string", "null"] },
+                        "deletedBy": { "type": ["number", "null"] }
+                      },
+                      "required": [
+                        "id",
+                        "bookId",
+                        "minutes",
+                        "finishedAt",
+                        "ownerId",
+                        "author",
+                        "createdAt",
+                        "updatedAt",
+                        "deletedAt",
+                        "deletedBy"
+                      ]
+                    }
                   },
                   "required": ["data"]
                 }

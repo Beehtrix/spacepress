@@ -431,7 +431,7 @@ export interface LogReadInput {
 	bookId: number;
 	minutes: number;
 }
-export type LogReadOutput = Read | null;
+export type LogReadOutput = Read;
 export interface Collections {
 	books: {
 		row: Book;

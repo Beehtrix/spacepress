@@ -75,8 +75,8 @@ test("reference navigation opens synced Markdown and its code examples", async (
   assert.ok(await page.getByRole("navigation", { name: "Previous and next pages" }).locator("a").count());
 
   const plain = await open(t, "/docs/core/pages-and-islands/", { javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
-  const code = plain.locator(".sd-prose pre code").filter({ hasText: "wp.posts.extend" }).first();
-  assert.match(await code.textContent(), /import \{ wp \} from "spacepress"/);
+  const code = plain.locator(".sd-prose pre code").filter({ hasText: 'extend("posts"' }).first();
+  assert.match(await code.textContent(), /import \{ extend \} from "spacepress"/);
   await plain.locator(".sd-mobile-nav > summary").click();
   assert.ok(await plain.getByRole("navigation", { name: "Reference", exact: true }).getByRole("link", { name: "Pages, Layouts & Interactive Islands" }).isVisible());
 
@@ -139,7 +139,7 @@ async function tasks(t) {
   await pane.getByRole("textbox").waitFor();
   await play.evaluate((element) => {
     const lines = element.files["sp/schema.ts"].split("\n");
-    const line = lines.findIndex((text) => text.includes("done: boolean()"));
+    const line = lines.findIndex((text) => text.includes("done: f.boolean()"));
     element.editor.focus({ lineNumber: line + 1, character: lines[line].length });
   });
   await pane.locator('[role="textbox"]:focus').waitFor();
@@ -148,7 +148,7 @@ async function tasks(t) {
 
 test("playground generates a migration and reopens a shared edit", async (t) => {
   const page = await tasks(t);
-  const added = "priority: integer().default(0),";
+  const added = "priority: f.integer().default(0),";
   await page.keyboard.insertText(`\n  ${added}`);
   await page.waitForFunction(() => Object.values(document.querySelector("sp-play").outputs).some((text) => text.includes("ADD COLUMN `priority`")));
   const paths = await page.locator("sp-play").evaluate((element) => Object.keys(element.outputs).filter((path) => path.endsWith("/migration.sql")).sort());

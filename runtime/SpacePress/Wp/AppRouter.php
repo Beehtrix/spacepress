@@ -578,17 +578,17 @@ final class AppRouter {
 					$props = new JsObject(
 						array(
 							'params' => new JsObject( array_map( static fn ( $v ) => is_array( $v ) ? new \SpacePress\JsArray( $v ) : $v, $params ) ),
+							'user'   => self::user_prop( $viewer ),
 						)
 					);
 					if ( ( $page['search'] ?? null ) !== null ) {
 						$props->p['search'] = $this->search( $page['search'] );
 					}
-					if ( ( $route['kind'] ?? null ) !== null ) {
+					if ( null !== ( $route['kind'] ?? null ) && $this->root_kind( $route ) ) {
 						$item = Seam::asViewer( $viewer, fn () => $this->item( $route['kind'], $params, $path ) );
 						if ( null === $item ) {
 							return false;
 						}
-						$props->p['item'] = $item;
 					}
 					Seam::asViewer( $viewer, fn (): array => $this->render( $page, $layouts, $props ) );
 					return true;
@@ -859,6 +859,7 @@ final class AppRouter {
 			$props   = new JsObject(
 				array(
 					'params' => new JsObject( array_map( static fn ( $v ) => is_array( $v ) ? new \SpacePress\JsArray( $v ) : $v, $params ) ),
+					'user'   => self::user_prop( $viewer ),
 				)
 			);
 			if ( ( $page['search'] ?? null ) !== null ) {
@@ -870,13 +871,12 @@ final class AppRouter {
 				$app->db,
 				200 === $status ? $viewer : null,
 				function () use ( $route, $params, $viewer, $props, $page, $layouts, &$missingItem ): array { // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
-					if ( ( $route['kind'] ?? null ) !== null ) {
+					if ( null !== ( $route['kind'] ?? null ) && $this->root_kind( $route ) ) {
 						$item = Seam::asViewer( $viewer, fn () => $this->item( $route['kind'], $params ) );
 						if ( null === $item ) {
 							$missingItem = true; // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
 							throw Halt::notFoundSignal();
 						}
-						$props->p['item'] = $item;
 					}
 					return Seam::asViewer( $viewer, fn (): array => $this->render( $page, $layouts, $props ) );
 				},
@@ -892,7 +892,7 @@ final class AppRouter {
 			if ( 404 === $status ) {
 				$this->document( 404, array( 'title' => __( 'Page not found' ) ), '<h1>' . esc_html__( 'Page not found' ) . '</h1>' );
 			}
-			$this->notFound( $missingItem && null === $moved && $this->shareable_item_miss( $route, $params, $viewer, $uri ) ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
+			$this->notFound( ( $missingItem || null !== ( $route['kind'] ?? null ) ) && null === $moved && $this->shareable_item_miss( $route, $params, $viewer, $uri ) ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
 		} catch ( \SpacePress\HttpError $error ) {
 			// A read the visitor may not make (a guarded query) is not found for them.
 			if ( 401 === $error->status || 403 === $error->status || 404 === $error->status ) {
@@ -1005,7 +1005,7 @@ final class AppRouter {
 		$locale = \SpacePress\Locale\Module::localized( $name ) ? array( 'locale' => '*' ) : array();
 		try {
 			// The row this URL names: the page depends on that row, not on a listing of its kind.
-			$row = Reads::named( $name, static fn () => Seam::findFirst( $name, array( 'where' => $where ) + $locale ) );
+			$row = Reads::named( $name, static fn () => Seam::kindGet( $name, array( 'where' => $where ), $locale, false ) );
 		} catch ( \SpacePress\HttpError ) {
 			return null;
 		}
@@ -1156,20 +1156,20 @@ final class AppRouter {
 					$props = new JsObject(
 						array(
 							'params' => new JsObject( array_map( static fn ( $v ) => is_array( $v ) ? new \SpacePress\JsArray( $v ) : $v, $match['params'] ) ),
+							'user'   => self::user_prop( $viewer ),
 						)
 					);
 					if ( ( $page['search'] ?? null ) !== null ) {
 						$props->p['search'] = $this->search( $page['search'] );
 					}
-					if ( ( $route['kind'] ?? null ) !== null ) {
+					if ( null !== ( $route['kind'] ?? null ) && $this->root_kind( $route ) ) {
 						$item = Seam::asViewer( $viewer, fn () => $this->item( $route['kind'], $match['params'] ) );
 						if ( null === $item ) {
 							// A kind at the site root has only its own items: WordPress's twin answers
 							// the rest. When WordPress resolved the path to an item of this kind the
 							// visitor may not read, the twin is a 404 like the page.
-							return $this->root_kind( $route ) && ! $this->root_item_queried( $route ) ? array( 'wordpress' => true ) : null;
+							return ! $this->root_item_queried( $route ) ? array( 'wordpress' => true ) : null;
 						}
-						$props->p['item'] = $item;
 					}
 					// The page alone: its layouts add navigation and chrome, which a twin leaves out.
 					return Seam::asViewer( $viewer, fn (): array => $this->render( $page, $layouts, $props, false ) );
@@ -1236,21 +1236,15 @@ final class AppRouter {
 		try {
 			$captured = \SpacePress\Render\Live::capture(
 				$region,
-				function () use ( $page, $layouts, $route, $match, $viewer ): void {
+				function () use ( $page, $layouts, $match, $viewer ): void {
 					$props = new JsObject(
 						array(
 							'params' => new JsObject( array_map( static fn ( $v ) => is_array( $v ) ? new \SpacePress\JsArray( $v ) : $v, $match['params'] ) ),
+							'user'   => self::user_prop( $viewer ),
 						)
 					);
 					if ( ( $page['search'] ?? null ) !== null ) {
 						$props->p['search'] = $this->search( $page['search'] );
-					}
-					if ( ( $route['kind'] ?? null ) !== null ) {
-						$item = Seam::asViewer( $viewer, fn () => $this->item( $route['kind'], $match['params'] ) );
-						if ( null === $item ) {
-							throw Halt::notFoundSignal();
-						}
-						$props->p['item'] = $item;
 					}
 					Seam::asViewer( $viewer, fn (): array => $this->render( $page, $layouts, $props ) );
 				}
@@ -1293,7 +1287,13 @@ final class AppRouter {
 		if ( null !== $file ) {
 			try {
 				$layouts       = $this->layouts( $route );
-				[$head, $body] = Seam::asViewer( $viewer, fn (): array => $this->render( $file, $layouts, new JsObject( array( 'params' => new JsObject( array() ) ) ) ) );
+				$props         = new JsObject(
+					array(
+						'params' => new JsObject(),
+						'user'   => self::user_prop( $viewer ),
+					)
+				);
+				[$head, $body] = Seam::asViewer( $viewer, fn (): array => $this->render( $file, $layouts, $props ) );
 				$this->document( 500, $head, $body );
 			} catch ( \Throwable $again ) {
 				error_log( 'SpacePress error page failed too: ' . $again->getMessage() );
@@ -1376,6 +1376,7 @@ final class AppRouter {
 			$layoutProps = new JsObject( // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
 				array(
 					'params'   => $props->p['params'],
+					'user'     => $props->p['user'] ?? null,
 					'children' => $html,
 				)
 			);
@@ -1385,6 +1386,19 @@ final class AppRouter {
 		// Rendering runs every component now, so their reads happen inside the visitor binding.
 		$body = Html::child( $html );
 		return array( self::head( $metadata ), $body );
+	}
+
+	private static function user_prop( Viewer $viewer ): ?JsObject {
+		if ( null === $viewer->user ) {
+			return null;
+		}
+		return new JsObject(
+			array(
+				'id'   => (int) $viewer->user['id'],
+				'name' => (string) $viewer->user['name'],
+				'role' => (string) $viewer->user['role'],
+			)
+		);
 	}
 
 	/**

@@ -102,10 +102,9 @@ export default function Contact() {
 Enable comments on the kind in `sp/schema.ts`. The SpacePress blog uses native WordPress posts.
 
 ```ts
-import { wp } from "spacepress";
+import { extend } from "spacepress";
 
-export const posts = wp.posts.extend({}, {
-	url: "/blog/:slug",
+export const posts = extend("posts", {
 	comments: { moderation: "first-time", threaded: 2 },
 });
 ```
@@ -113,11 +112,13 @@ export const posts = wp.posts.extend({}, {
 Pass the route's post to `<Comments>` in `sp/app/blog/[slug]/page.tsx`.
 
 ```tsx
-import { Comments } from "spacepress/app";
+import { Comments, notFound } from "spacepress/app";
 import type { PageProps } from "./$types";
 
-export default function Post({ item }: PageProps) {
-	return <Comments for={item} />;
+export default async function Post({ db, params }: PageProps) {
+	const post = await db.posts.get({ slug: params.slug });
+	if (!post) notFound();
+	return <Comments for={post} />;
 }
 ```
 

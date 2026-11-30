@@ -12,7 +12,7 @@ declare( strict_types=1 );
 namespace SpacePressApp;
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:42`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:39`.
  *
  * @param \SpacePress\JsObject $ctx TypeScript parameter `ctx`.
  *
@@ -23,7 +23,7 @@ function posts__access__read( \SpacePress\JsObject $ctx ) {
 }
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:44`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:41`.
  *
  * @param \SpacePress\JsObject $ctx TypeScript parameter `ctx`.
  *
@@ -34,7 +34,7 @@ function posts__access__update( \SpacePress\JsObject $ctx ) {
 }
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:59`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:56`.
  *
  * @param mixed $v TypeScript parameter `v`.
  *
@@ -45,7 +45,7 @@ function comments__validate__body( $v ) {
 }
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:63`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:60`.
  *
  * @param \SpacePress\JsObject $ctx TypeScript parameter `ctx`.
  *
@@ -56,38 +56,68 @@ function comments__access__read( \SpacePress\JsObject $ctx ) {
 }
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:48`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:45`.
  *
- * @param \SpacePress\JsObject $data TypeScript parameter `data`.
- * @param \SpacePress\JsObject $ctx  TypeScript parameter `ctx`.
+ * @param \SpacePress\JsObject $__t1 Destructured TypeScript argument.
  *
  * @return \SpacePress\JsUndefined The compiled return value.
  */
-function posts__before_create( \SpacePress\JsObject $data, \SpacePress\JsObject $ctx ) {
-	if ( \SpacePress\Js::truthy( ( /* phpcs:ignore Squiz.PHP.DisallowMultipleAssignments,WordPress.CodeAnalysis.AssignmentInTernaryCondition,Generic.CodeAnalysis.AssignmentInCondition -- Preserve lazy evaluation and a single operand read. */ $__t1 = \SpacePress\Js::isNullish( ( $data->p['authorId'] ?? \SpacePress\Js::dataGet( $data, 'authorId' ) ) ) ) ? ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ) : $__t1 ) ) {
-		$author = \SpacePress\Seam::findFirst( 'authors', array( 'where' => array( 'userId' => \SpacePress\Js::dataGet( ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ), 'id' ) ) ) );
+function posts__before_create( \SpacePress\JsObject $__t1 ) {
+	$__t2 = \SpacePress\Js::requirePresent( $__t1 );
+	$data = ( $__t2->p['data'] ?? \SpacePress\Js::dataGet( $__t2, 'data' ) );
+	$user = ( $__t2->p['user'] ?? \SpacePress\Js::dataGet( $__t2, 'user' ) );
+	$db   = ( $__t2->p['db'] ?? \SpacePress\Js::dataGet( $__t2, 'db' ) );
+	if ( \SpacePress\Js::truthy( ( /* phpcs:ignore Squiz.PHP.DisallowMultipleAssignments,WordPress.CodeAnalysis.AssignmentInTernaryCondition,Generic.CodeAnalysis.AssignmentInCondition -- Preserve lazy evaluation and a single operand read. */ $__t3 = \SpacePress\Js::isNullish( ( $data->p['authorId'] ?? \SpacePress\Js::dataGet( $data, 'authorId' ) ) ) ) ? $user : $__t3 ) ) {
+		$author = \SpacePress\Seam::kindGet( 'authors', array( 'where' => array( 'userId' => ( $user->p['id'] ?? \SpacePress\Js::dataGet( $user, 'id' ) ) ) ), array(), false );
 		if ( ! \SpacePress\Js::isNullish( $author ) ) {
-			$__t2             = $data;
-			$__t3             = 'authorId';
-			$__t2->p[ $__t3 ] = ( $author->p['id'] ?? \SpacePress\Js::dataGet( $author, 'id' ) );
+			$__t4 = $data;
+			$__t5 = 'authorId';
+			\SpacePress\Js::set( $__t4, $__t5, ( $author->p['id'] ?? \SpacePress\Js::dataGet( $author, 'id' ) ) );
 		}
 	}
 	return \SpacePress\JsUndefined::Value;
 }
 
 /**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:65`.
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:62`.
  *
- * @param \SpacePress\JsObject $row TypeScript parameter `row`.
- * @param \SpacePress\JsObject $ctx TypeScript parameter `ctx`.
+ * @param \SpacePress\JsObject $__t1 Destructured TypeScript argument.
  *
  * @return \SpacePress\JsUndefined The compiled return value.
  */
-function comments__after_create( \SpacePress\JsObject $row, \SpacePress\JsObject $ctx ) {
-	if ( \SpacePress\Js::truthy( ( ! \SpacePress\Js::isNullish( /* phpcs:ignore Squiz.PHP.DisallowMultipleAssignments,WordPress.CodeAnalysis.AssignmentInTernaryCondition,Generic.CodeAnalysis.AssignmentInCondition -- Preserve lazy evaluation and a single operand read. */ $__t1 = ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ) ) ) ? ( ! ( \SpacePress\Js::dataGet( ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ), 'role' ) === 'subscriber' ) ) : $__t1 ) ) {
-		\SpacePress\Seam::update( 'comments', ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), array( 'id' => ( $row->p['id'] ?? \SpacePress\Js::dataGet( $row, 'id' ) ) ) );
+function comments__after_create( \SpacePress\JsObject $__t1 ) {
+	$__t2 = \SpacePress\Js::requirePresent( $__t1 );
+	$row  = ( $__t2->p['row'] ?? \SpacePress\Js::dataGet( $__t2, 'row' ) );
+	$user = ( $__t2->p['user'] ?? \SpacePress\Js::dataGet( $__t2, 'user' ) );
+	$db   = ( $__t2->p['db'] ?? \SpacePress\Js::dataGet( $__t2, 'db' ) );
+	if ( \SpacePress\Js::truthy( ( ! \SpacePress\Js::isNullish( /* phpcs:ignore Squiz.PHP.DisallowMultipleAssignments,WordPress.CodeAnalysis.AssignmentInTernaryCondition,Generic.CodeAnalysis.AssignmentInCondition -- Preserve lazy evaluation and a single operand read. */ $__t3 = $user ) ) ? ( ! ( ( $user->p['role'] ?? \SpacePress\Js::dataGet( $user, 'role' ) ) === 'subscriber' ) ) : $__t3 ) ) {
+		\SpacePress\Seam::kindUpdate( 'comments', ( $row->p['id'] ?? \SpacePress\Js::dataGet( $row, 'id' ) ), ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), false );
 	}
 	return \SpacePress\JsUndefined::Value;
+}
+
+/**
+ * Execute the compiled TypeScript callback at `spacepress.config.ts:81`.
+ *
+ * @param \SpacePress\JsObject $__t1 Destructured TypeScript argument.
+ * @param \SpacePress\JsObject $__t3 Destructured TypeScript argument.
+ *
+ * @throws \SpacePress\HttpError When the source callback throws.
+ *
+ * @return \SpacePress\JsObject The compiled return value.
+ */
+function action__approve_comment( \SpacePress\JsObject $__t1, \SpacePress\JsObject $__t3 ) {
+	$__t2 = \SpacePress\Js::requirePresent( $__t1 );
+	$db   = ( $__t2->p['db'] ?? \SpacePress\Js::dataGet( $__t2, 'db' ) );
+	$__t4 = \SpacePress\Js::requirePresent( $__t3 );
+	$id   = ( $__t4->p['id'] ?? \SpacePress\Js::dataGet( $__t4, 'id' ) );
+	$row  = \SpacePress\Seam::kindUpdate( 'comments', $id, ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), false );
+	if ( ! ( ! \SpacePress\Js::isNullish( $row ) ) ) {
+		// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- HttpError arguments become JSON problem data; escape at the output sink.
+		throw new \SpacePress\HttpError( (int) 404, 'not_found', ( 'No comment ' . \SpacePress\Js::numStr( $id ) ) );
+		// phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
+	}
+	return $row;
 }
 
 /**
@@ -95,38 +125,18 @@ function comments__after_create( \SpacePress\JsObject $row, \SpacePress\JsObject
  *
  * @param \SpacePress\JsObject $__t1 Destructured TypeScript argument.
  *
- * @throws \SpacePress\HttpError When the source callback throws.
- *
  * @return \SpacePress\JsObject The compiled return value.
  */
-function action__approve_comment( \SpacePress\JsObject $__t1 ) {
+function action__published_count( \SpacePress\JsObject $__t1 ) {
 	$__t2 = \SpacePress\Js::requirePresent( $__t1 );
-	$id   = ( $__t2->p['id'] ?? \SpacePress\Js::dataGet( $__t2, 'id' ) );
-	$__t3 = \SpacePress\Seam::update( 'comments', ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), array( 'id' => $id ), true );
-	$__t4 = $__t3;
-	$__t5 = false;
-	$__t5 = $__t5 || 0 >= \count( $__t4->a );
-	$row  = ( $__t5 ? \SpacePress\JsUndefined::Value : \SpacePress\Js::dynamicGet( $__t4, 0 ) );
-	if ( ! ( ! \SpacePress\Js::isNullish( $row ) ) ) {
-		// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- HttpError arguments become JSON problem data; escape at the output sink.
-		throw new \SpacePress\HttpError( (int) 404, 'not_found', \implode( '', array( 'No comment ', \SpacePress\Js::numStr( $id ) ) ) );
-		// phpcs:enable WordPress.Security.EscapeOutput.ExceptionNotEscaped
-	}
-	return $row;
-}
-
-/**
- * Execute the compiled TypeScript callback at `spacepress.config.ts:97`.
- *
- * @return \SpacePress\JsObject The compiled return value.
- */
-function action__published_count() {
-	$rows = \SpacePress\Seam::findMany(
+	$db   = ( $__t2->p['db'] ?? \SpacePress\Js::dataGet( $__t2, 'db' ) );
+	$rows = \SpacePress\Seam::kindList(
 		'posts',
 		array(
 			'where'   => array( 'status' => 'published' ),
 			'columns' => array( 'id' => true ),
-		)
+		),
+		false
 	);
 	return ( new \SpacePress\JsObject( array( 'count' => \count( ( $rows )->a ) ) ) );
 }

@@ -48,7 +48,7 @@ $pins['columns']               = array(
 );
 $pins['relations']             = array();
 $schema['collections']['pins'] = $pins;
-foreach ( array( 'afterPublish', 'beforeDelete', 'afterDelete', 'afterUpdate', 'afterCreate' ) as $name ) {
+foreach ( array( 'onPublish', 'beforeDelete', 'afterDelete', 'afterUpdate', 'afterCreate' ) as $name ) {
 	$schema['collections']['posts']['hooks'][ $name ] ??= $name;
 }
 $wp = wpSite(
@@ -57,11 +57,14 @@ $wp = wpSite(
 		'schema'    => $schema,
 		'functions' => file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function afterPublish($row, $ctx) { $GLOBALS['test_hooks'][] = 'afterPublish'; }
-function beforeDelete($row, $ctx) { $GLOBALS['test_hooks'][] = 'beforeDelete'; $GLOBALS['test_actor'] = \SpacePress\Js::prop($ctx, 'user') === null ? 'anonymous' : 'signed in'; }
-function afterDelete($row, $ctx) { $GLOBALS['test_hooks'][] = 'afterDelete'; }
-function afterUpdate($row, $previous, $ctx) { $GLOBALS['test_hooks'][] = 'afterUpdate'; }
-function afterCreate($row, $ctx) { $GLOBALS['test_hooks'][] = 'afterCreate'; }
+function onPublish(\SpacePress\JsObject $ctx) { $GLOBALS['test_hooks'][] = 'onPublish'; }
+function beforeDelete(\SpacePress\JsObject $ctx) {
+    $GLOBALS['test_hooks'][] = 'beforeDelete';
+    $GLOBALS['test_actor'] = \SpacePress\Js::prop($ctx, 'user') === null ? 'anonymous' : 'signed in';
+}
+function afterDelete(\SpacePress\JsObject $ctx) { $GLOBALS['test_hooks'][] = 'afterDelete'; }
+function afterUpdate(\SpacePress\JsObject $ctx) { $GLOBALS['test_hooks'][] = 'afterUpdate'; }
+function afterCreate(\SpacePress\JsObject $ctx) { $GLOBALS['test_hooks'][] = 'afterCreate'; }
 PHP,
 		'muPlugins' => array( 'host' => "<?php add_action('sp_purge_urls', static function (array \$p): void { \$GLOBALS['test_purges'][] = \$p; });" ),
 	)
@@ -175,7 +178,7 @@ $republished = $seen( static fn () => wp_untrash_post( $post ) );
 remove_filter( 'wp_untrash_post_status', $previous, 10 );
 eq( 'untrash to published: one update notice with its id', $republished['notices'], array( array( array( 'posts', array( 'update' ), array( $post ) ) ) ) );
 eq( 'untrash to published: one purge announcement', $republished['purges'], 1 );
-eq( 'untrash to published: afterPublish once, never afterCreate', $republished['hooks'], array( 'afterUpdate', 'afterPublish' ) );
+eq( 'untrash to published: onPublish once, never afterCreate', $republished['hooks'], array( 'afterUpdate', 'onPublish' ) );
 check( 'untrashed to published: read again and listed', $visible( $post ) && $listed( $post ) );
 eq( 'untrashed: the comment is still attached', $db->findFirst( 'comments', array( 'where' => array( 'id' => $comment ) ) )['postId'] ?? null, $post );
 

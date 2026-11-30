@@ -5,18 +5,16 @@ export const metadata = {
   title: "SpacePress — The TypeScript Framework for WordPress", description: "Write TypeScript schemas, queries and mutations, background jobs, and React TSX pages. SpacePress compiles them with Rust into native PHP, SQL migrations, OpenAPI, and WordPress plugins.", };
 
 const AUTHORED_TREE = `my-app/
-  spacepress.config.ts   Project config & exports
+  spacepress.config.ts   Project config
   sp/
     schema.ts            Collections, SQL tables, globals, taxonomies, stores
-    server.ts            Queries, mutations, Action Scheduler jobs & mail
+    server.ts            Queries, mutations, jobs & WordPress hooks
     app/
       layout.tsx         Root layout & shared metadata
       page.tsx           Server-rendered TSX pages
       api/feed/route.ts  Custom HTTP route handlers
     components/
       TaskList.tsx       "use client" islands (Interactivity API)
-    wp-hooks/
-      the_content.ts     Typed WordPress core filters & actions
   content/
     posts/hello.md       Two-way Git-synced Markdown
   emails/
@@ -41,83 +39,72 @@ const GENERATED_TREE = `my-app/
       spacepress-identity/ Passkeys, TOTP, JWT & tokens
       spacepress-admin/    Modern Admin at /wp-admin/new/`;
 
-const HERO_SCHEMA_CODE = `import { wp, table, text, boolean, ref, mutation, defineConfig } from "spacepress";
-import { db, HttpError } from "spacepress/server";
-
+const HERO_SCHEMA_CODE = `import { defineConfig, extend, f, mutation, table } from "spacepress";
 // Native WordPress posts extended with typed fields, URL routing & Markdown sync
-export const posts = wp.posts.extend({
-  subtitle: text().max(200).optional(),
-}, {
-  url: "/blog/:slug",
+export const posts = extend("posts", {
+  fields: { subtitle: f.text().max(200).optional() },
   sync: "content/posts/*.md",
   comments: { moderation: "first-time", threaded: 2 },
 });
 
 // Relational SQL table: forward-only migrations written for you
 export const tasks = table({
-  title: text().min(1).max(120),
-  done: boolean().default(false),
-  postId: ref(posts).optional().onDelete("cascade"),
+  title: f.text().min(1).max(120),
+  done: f.boolean().default(false),
+  postId: f.ref(posts).optional().onDelete("cascade"),
 }, {
   access: { read: "anyone", create: "authenticated", update: "authenticated", delete: "editor" },
 });
 
 // POST /wp-json/spacepress/v1/actions/completeTask, and a WordPress Ability
-export const completeTask = mutation({ access: "authenticated" }, async ({ id }: { id: number }) => {
-  const [row] = await db.update(tasks).set({ done: true }).where({ id }).returning();
-  if (!row) throw new HttpError(404, "not_found", "Task not found");
-  return row;
+export const completeTask = mutation({ access: "authenticated" }, async ({ db }, { id }: { id: number }) => {
+  return await db.tasks.update(id, { done: true });
 });
 
-export default defineConfig({ name: "starter" });`;
+export default defineConfig({ name: "starter", permalinks: { posts: "/blog/[slug]" } });`;
 
-const HERO_JOBS_CODE = `import { table, text, timestamp, mutation, job, defineConfig } from "spacepress";
-import { db } from "spacepress/server";
+const HERO_JOBS_CODE = `import { table, mutation, job, defineConfig, f } from "spacepress";
 
 export const subscriptions = table({
-  email: text().max(191).unique(),
-  plan: text().default("free"),
-  welcomedAt: timestamp().optional(),
+  email: f.text().max(191).unique(),
+  plan: f.text().default("free"),
+  welcomedAt: f.timestamp().optional(),
 }, {
   access: { read: "admin", create: "anyone", update: "admin", delete: "admin" },
 }).on({
-  async afterCreate(row) {
+  async afterCreate({ row }) {
     // Queued in-transaction, delivered after commit on Action Scheduler
     await sendWelcome.enqueue({ id: row.id }, { key: \`welcome-\${row.id}\` });
   },
 });
 
-export const sendWelcome = job({ retries: 3 }, async ({ id }: { id: number }) => {
-  await db.update(subscriptions)
-    .set({ welcomedAt: new Date().toISOString() })
-    .where({ id });
+export const sendWelcome = job({ retries: 3 }, async ({ db }, { id }: { id: number }) => {
+  await db.subscriptions.update(id, { welcomedAt: new Date().toISOString() });
 });
 
-export const upgradePlan = mutation({ access: "editor" }, async ({ id, plan }: { id: number; plan: string }) => {
-  const [row] = await db.update(subscriptions).set({ plan }).where({ id }).returning();
-  return row;
+export const upgradePlan = mutation({ access: "editor" }, async ({ db }, { id, plan }: { id: number; plan: string }) => {
+  return await db.subscriptions.update(id, { plan });
 });
 
 export default defineConfig({ name: "jobs-demo" });`;
 
-const HERO_ACCESS_CODE = `import {
-  collection, userProjection, text, email, select, integer, defineConfig,
-} from "spacepress";
+const HERO_ACCESS_CODE = `import { collection, defineConfig, extend, f } from "spacepress";
 
 // Projects onto wp_users & wp_usermeta with declarative rules
-export const members = userProjection({
-  email: email().unique().max(191),
-  name: text().max(80),
-  tier: select(["free", "pro", "team"]).default("free"),
-}, {
+export const members = extend("users", {
+  fields: {
+    email: f.email().unique().max(191),
+    name: f.text().max(80),
+    tier: f.select(["free", "pro", "team"]).default("free"),
+  },
   access: { read: "self", create: "anyone", update: "self", delete: "admin" },
 });
 
 // Row-level filters & field-level access rules compile to PHP + SQL
 export const notes = collection({
-  title: text().min(1).max(120),
-  ownerId: integer(),
-  internalNotes: text({ multiline: true })
+  title: f.text().min(1).max(120),
+  ownerId: f.integer(),
+  internalNotes: f.text({ multiline: true })
     .access({ read: "editor", create: "editor", update: "editor" })
     .optional(),
 }, {
@@ -134,9 +121,8 @@ export const notes = collection({
 
 export default defineConfig({ name: "access-demo" });`;
 
-const HERO_WOO_CODE = `import {
-  store, product, productCategory, productTag, order, defineConfig,
-} from "spacepress";
+const HERO_WOO_CODE = `import { defineConfig } from "spacepress";
+import { store, product, productCategory, productTag, order } from "spacepress/commerce";
 
 // Native WooCommerce runtime: source declares currency, shipping & payments
 export const shop = store({
@@ -157,31 +143,31 @@ export const shop = store({
   email: { fromName: "SpacePress Goods", fromAddress: "orders@example.com" },
 });
 
-export const products = product({ sync: "content/products/*.md", url: "/products/:slug" });
-export const categories = productCategory({ url: "/shop/:path" });
+export const products = product({ sync: "content/products/*.md" });
+export const categories = productCategory();
 export const tags = productTag();
 export const orders = order();
 
-export default defineConfig({ name: "storefront" });`;
+export default defineConfig({ name: "storefront", permalinks: { products: "/products/[slug]", categories: "/shop/[...path]" } });`;
 
-const MIGRATION_BASE = `import { table, text, boolean, defineConfig } from "spacepress";
+const MIGRATION_BASE = `import { table, defineConfig, f } from "spacepress";
 
 export const issues = table({
-  title: text().min(1).max(160),
-  closed: boolean().default(false),
+  title: f.text().min(1).max(160),
+  closed: f.boolean().default(false),
 });
 
 export default defineConfig({ name: "tracker" });`;
 
-const MIGRATION_NEXT = `import { table, text, integer, boolean, select, timestamp, defineConfig } from "spacepress";
+const MIGRATION_NEXT = `import { table, defineConfig, f } from "spacepress";
 
 // Edit this schema! Add a column or change a default; rename safely with .column("title")
 export const issues = table({
-  title: text().min(1).max(160),
-  priority: integer().default(2).min(1).max(5),
-  status: select(["triage", "active", "done"]).default("triage"),
-  closed: boolean().default(false),
-  updatedAt: timestamp().defaultNow().$onUpdate(() => new Date()),
+  title: f.text().min(1).max(160),
+  priority: f.integer().default(2).min(1).max(5),
+  status: f.select(["triage", "active", "done"]).default("triage"),
+  closed: f.boolean().default(false),
+  updatedAt: f.timestamp().defaultNow().onUpdate(() => new Date()),
 }).index(["status", "priority"]);
 
 export default defineConfig({ name: "tracker" });`;

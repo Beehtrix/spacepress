@@ -58,7 +58,7 @@ $schema['actions']['plain']    = array(
 $schema['collections']['posts']['hooks']['afterCreate'] = 'posts__afterCreate';
 $functions = file_get_contents( dirname( __DIR__ ) . '/fixtures/blog/functions.php' ) . <<<'PHP'
 
-function job__notify(\SpacePress\JsObject $input, $ctx)
+function job__notify($ctx, \SpacePress\JsObject $input)
 {
     if (($input->p['note'] ?? null) === 'fail') {
         // Writes and enqueues first, so the failure must roll them back.
@@ -69,15 +69,16 @@ function job__notify(\SpacePress\JsObject $input, $ctx)
     \SpacePress\db()->insert('comments', ['postId' => $input->p['postId'], 'name' => 'job', 'body' => $ctx->p['jobId'] . ':' . $ctx->p['attempt'] . ':' . ($ctx->p['user'] === null ? 'nobody' : 'someone')]);
 }
 
-function posts__afterCreate(\SpacePress\JsObject $row, $ctx)
+function posts__afterCreate(\SpacePress\JsObject $ctx)
 {
+    $row = $ctx->p['row'];
     \SpacePress\Jobs\Jobs::enqueue('notify', ['postId' => $row->p['id'], 'note' => $row->p['excerpt']], $row->p['excerpt'] === 'keyed' ? ['key' => 'post-' . $row->p['title']] : null);
     if ($row->p['title'] === 'Explode') {
         throw new \SpacePress\HttpError(500, 'boom', 'afterCreate exploded');
     }
 }
 
-function action__remember(\SpacePress\JsObject $input, $ctx)
+function action__remember($ctx, \SpacePress\JsObject $input)
 {
     $key = 'remember-' . ($input->p['note'] === 'a2' ? 'a' : $input->p['note']);
 
@@ -86,7 +87,7 @@ function action__remember(\SpacePress\JsObject $input, $ctx)
     return $result;
 }
 
-function action__plain(\SpacePress\JsObject $input, $ctx)
+function action__plain($ctx, \SpacePress\JsObject $input)
 {
     return count(\SpacePress\db()->findMany('comments'));
 }
@@ -397,7 +398,7 @@ check( 'and refuses every statement after the reconnect, which would commit on i
 
 // Both registered handler contracts consume the same validated, persisted JSON payload.
 ( static function () use ( $schema, $db ): void {
-	eval( 'namespace SpacePressApp; function refs__job($input, $ctx) { $GLOBALS["refsJob"] = [is_object($input), \SpacePress\Js::jsonStringify($input->p["meta"]), $input->p["info"] instanceof \SpacePress\JsObject, $input->p["rows"]->a[0] instanceof \SpacePress\JsObject]; } function refs__jobValidate($value, $ctx) { return $ctx->p["user"] !== null || "enqueue requires a user"; }' );
+	eval( 'namespace SpacePressApp; function refs__job($ctx, $input) { $GLOBALS["refsJob"] = [is_object($input), \SpacePress\Js::jsonStringify($input->p["meta"]), $input->p["info"] instanceof \SpacePress\JsObject, $input->p["rows"]->a[0] instanceof \SpacePress\JsObject]; } function refs__jobValidate($value, $ctx) { return $ctx->p["user"] !== null || "enqueue requires a user"; }' );
 	$seen                           = null;
 	$spec                           = array(
 		'input'   => array(

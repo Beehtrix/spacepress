@@ -1,7 +1,7 @@
 import { bytes } from "spacepress/server";
 import type { RouteRequest, RouteResponse } from "spacepress/app";
 
-export const guard = "editor";
+export const access = "editor";
 
 // Exchange small UTF-8 recipe cards with tools using gzip or raw DEFLATE.
 // The envelope is JSON so it can travel through a text-only route.

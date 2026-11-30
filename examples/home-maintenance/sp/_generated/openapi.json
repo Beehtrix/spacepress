@@ -3436,7 +3436,8 @@
                             "deletedBy"
                           ]
                         }
-                      }
+                      },
+                      "required": ["log", "task"]
                     }
                   },
                   "required": ["data"]

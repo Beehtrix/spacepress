@@ -324,7 +324,7 @@ foreach ( array( array( 'GET', '' ), array( 'DELETE', '' ), array( 'GET', '/comp
 [$sp] = facade( 'POST', "/posts/$apiId/staged/preview", null, 'bob' );
 check( 'another author can\'t mint its preview link', in_array( $sp, array( 404, 405 ), true ), $sp );
 
-// wp.posts.clone(): its own post type, shaped like posts.
+// A separate collection shaped like posts, with its own post type and permalink.
 [$s, $note] = $wp->call(
 	'POST',
 	'/notes',
@@ -333,17 +333,17 @@ check( 'another author can\'t mint its preview link', in_array( $sp, array( 404,
 		'excerpt' => 'Note excerpt',
 		'mood'    => 'calm',
 	),
-	'alice'
+	'ed'
 );
 check(
-	'a clone is its own post type',
+	'a collection is its own post type',
 	201 === $s && get_post_type( (int) ( $note['id'] ?? 0 ) ) === 'sp_notes'
-	&& 'Note excerpt' === get_post( (int) $note['id'] )->post_excerpt && ( $note['mood'] ?? null ) === 'calm',
+	&& 'Note excerpt' === ( $note['excerpt'] ?? null ) && ( $note['mood'] ?? null ) === 'calm',
 	array( $s, $note )
 );
-check( 'a clone has comments on', comments_open( (int) ( $note['id'] ?? 0 ) ), null );
-check( 'a clone item\'s URL follows its url', str_contains( (string) get_permalink( (int) ( $note['id'] ?? 0 ) ), '/notes/a-note' ), get_permalink( (int) ( $note['id'] ?? 0 ) ) );
-check( 'posts are not in the clone', $db->findFirst( 'notes', array( 'where' => array( 'id' => $hello ) ) ) === null, null );
+check( 'a collection has comments on', comments_open( (int) ( $note['id'] ?? 0 ) ), null );
+check( 'a collection item\'s URL follows its url', str_contains( (string) get_permalink( (int) ( $note['id'] ?? 0 ) ), '/notes/a-note' ), get_permalink( (int) ( $note['id'] ?? 0 ) ) );
+check( 'posts are not in the collection', $db->findFirst( 'notes', array( 'where' => array( 'id' => $hello ) ) ) === null, null );
 
 // A site that ran the app's `posts` as a collection (post type sp_posts): the deploy that switches it to
 // wp.posts makes those items core posts in place, keeping ids, fields, uids and history.

@@ -7,6 +7,10 @@ function liveQuery(kind, op, args, id) {
 function actionRef(name, kind, ability) {
   return Object.freeze({ __sp: "action", name, kind, ability });
 }
+function queryRef(name, ability) {
+  const fn = (input) => ({ __sp: "actionQuery", name, input: input ?? {} });
+  return Object.freeze(Object.assign(fn, { __sp: "action", name, kind: "query", ability }));
+}
 
 export const api = Object.freeze({
   systems: Object.freeze({
@@ -21,14 +25,8 @@ export const api = Object.freeze({
     list: (query) => liveQuery("doneLogs", "list", query),
     get: (id, query) => liveQuery("doneLogs", "get", query, id),
   }),
-  actions: Object.freeze({
-    dueNext: actionRef("dueNext", "query", "home-maintenance/due-next"),
-    markDone: actionRef("markDone", "mutation", "home-maintenance/mark-done"),
-    yearCost: actionRef("yearCost", "query", "home-maintenance/year-cost"),
-  }),
-  globals: Object.freeze({
-  }),
-  files: Object.freeze({
-    manuals: Object.freeze({ __sp: "bucket", bucket: "manuals" }),
-  }),
+  dueNext: queryRef("dueNext", "home-maintenance/due-next"),
+  markDone: actionRef("markDone", "mutation", "home-maintenance/mark-done"),
+  yearCost: queryRef("yearCost", "home-maintenance/year-cost"),
+  manuals: Object.freeze({ __sp: "bucket", bucket: "manuals" }),
 });

@@ -370,7 +370,7 @@ final class Prebuilt {
 				continue;
 			}
 			$callable = '\\SpacePressApp\\' . $fn;
-			$list     = Seam::asViewer( $anonymous, static fn () => Seam::toPhp( \SpacePress\JsJobs::await( $callable() ) ) );
+			$list     = Seam::asViewer( $anonymous, static fn () => Seam::toPhp( \SpacePress\JsJobs::await( $callable( new \SpacePress\JsObject() ) ) ) );
 			foreach ( is_array( $list ) ? $list : array() as $i => $params ) {
 				$urls[] = array(
 					'path'  => self::fill( $pattern, is_array( $params ) ? $params : array(), (string) $route['page'], $i ),

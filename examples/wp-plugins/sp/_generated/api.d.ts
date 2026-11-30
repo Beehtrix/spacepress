@@ -11,6 +11,20 @@ export interface LiveQueryRef<T = unknown> {
   readonly __type?: T;
 }
 
+export interface LiveActionQueryRef<T = unknown> {
+  readonly __sp: "actionQuery";
+  readonly name: string;
+  readonly input: Record<string, unknown>;
+  readonly __type?: T;
+}
+
+export interface LiveGlobalRef<T = unknown> {
+  readonly __sp: "global";
+  readonly name: string;
+  readonly op: "get";
+  readonly __type?: T;
+}
+
 export interface ActionRef<Input = void, Output = unknown, Kind extends "query" | "mutation" = "mutation"> {
   readonly __sp: "action";
   readonly name: string;
@@ -18,6 +32,15 @@ export interface ActionRef<Input = void, Output = unknown, Kind extends "query" 
   readonly ability?: string;
   readonly __input?: Input;
   readonly __output?: Output;
+}
+
+export interface QueryRef<Input = void, Output = unknown> extends ActionRef<Input, Output, "query"> {
+  (input: Input): LiveActionQueryRef<Output>;
+}
+
+export interface BucketRef<Name extends string = string> {
+  readonly __sp: "bucket";
+  readonly bucket: Name;
 }
 
 export type LiveListQuery<C extends { row: unknown; filter: unknown; order: unknown; with: unknown }> = {
@@ -40,11 +63,5 @@ export declare const api: {
   readonly notes: {
     readonly list: (query?: LiveListQuery<Collections["notes"]>) => LiveQueryRef<Collections["notes"]["row"][]>;
     readonly get: (id: number | string, query?: LiveGetQuery<Collections["notes"]>) => LiveQueryRef<Collections["notes"]["row"]>;
-  };
-  readonly actions: {
-  };
-  readonly globals: {
-  };
-  readonly files: {
   };
 };
