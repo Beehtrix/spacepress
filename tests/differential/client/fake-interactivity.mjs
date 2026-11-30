@@ -7,6 +7,7 @@
 // stepped with each yielded value awaited and the scope set around each step.
 export const stores = new Map();
 const scopes = [];
+const started = new Set();
 const configs = new Map();
 const scope = (method) => {
   const current = scopes.at(-1);
@@ -21,31 +22,43 @@ export const withSyncEvent = (fn) => { fn.sync = true; return fn; };
 export function withScope(fn) {
   const captured = scopes.at(-1);
   if (fn?.constructor?.name === "GeneratorFunction") {
-    return async (...args) => {
-      const gen = fn(...args);
-      let value;
-      let error;
-      while (true) {
-        scopes.push(captured);
-        let it;
-        try {
-          it = error ? gen.throw(error) : gen.next(value);
-          error = undefined;
-        } finally {
-          scopes.pop();
-        }
-        try { value = await it.value; } catch (e) { error = e; }
-        if (it.done) {
-          if (error) throw error;
-          return value;
-        }
-      }
+    return (...args) => {
+      const finished = stepped(fn, args, captured);
+      started.add(finished);
+      const forget = () => { started.delete(finished); };
+      finished.then(forget, forget);
+      return finished;
     };
   }
   return (...args) => {
     scopes.push(captured);
     try { return fn(...args); } finally { scopes.pop(); }
   };
+}
+/** Resolves once every generator action that was started, awaited or not, has finished. */
+export async function settled() {
+  while (started.size > 0) await Promise.allSettled([...started]);
+}
+// Up to its first `yield`, a generator runs before the call returns.
+async function stepped(fn, args, captured) {
+  const gen = fn(...args);
+  let value;
+  let error;
+  while (true) {
+    scopes.push(captured);
+    let it;
+    try {
+      it = error ? gen.throw(error) : gen.next(value);
+      error = undefined;
+    } finally {
+      scopes.pop();
+    }
+    try { value = await it.value; } catch (e) { error = e; }
+    if (it.done) {
+      if (error) throw error;
+      return value;
+    }
+  }
 }
 export function store(ns, def) {
   const bound = (fns) => new Proxy(fns, { get: (target, key) => (typeof target[key] === "function" ? withScope(target[key]) : target[key]) });
