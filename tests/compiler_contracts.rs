@@ -4783,6 +4783,68 @@ echo json_encode($out);
     assert_eq!(actual, expected);
 }
 
+#[test]
+fn generated_php_preserves_mutations_through_shared_typed_objects() {
+    let project = tempfile::tempdir().unwrap();
+    let mut source = String::from(
+        r#"import { defineConfig, mutation } from "spacepress";
+export const aliasGraph = mutation({ access: "admin" }, async ({ label }: { label: string }) => {
+  const tag: 0 = 0;
+  const leaf = { label, count: 1, tag };
+"#,
+    );
+    let mut child = "leaf".to_string();
+    for layer in 0..4 {
+        let parent = format!("layer{layer}");
+        let fields = ["a", "b", "c", "d", "e", "f"].map(|field| format!("{field}: {child}"));
+        source.push_str(&format!("  const {parent} = {{ {} }};\n", fields.join(", ")));
+        child = parent;
+    }
+    source.push_str(
+        r#"  for (let i = 0; i < 1; i++) {
+    layer3.a.a.a.a.count += 2;
+    const stable: 0 = layer3.f.f.f.f.tag;
+  }
+  return { label: layer3.f.f.f.f.label, count: layer3.f.f.f.f.count };
+});
+export default defineConfig({ name: "typed-alias-graph" });
+"#,
+    );
+    write_app(project.path().join("spacepress.config.ts"), source).unwrap();
+    let dump = project.path().join("effects.txt");
+    let out = first()
+        .arg("build")
+        .arg(project.path())
+        .env("SP_DEBUG_EFFECTS", &dump)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    if cfg!(debug_assertions) {
+        let effects = std::fs::read_to_string(dump).expect("debug builds dump the solved effects");
+        assert!(
+            effects.lines().any(|line| line.starts_with("widened ")),
+            "the typed object graph no longer reaches widening"
+        );
+    }
+    let content = project.path().join("sp/dist/wp-content");
+    let result = php(
+        r#"
+require $argv[1];
+$schema = require $argv[2] . '/schema.php';
+require $argv[2] . '/functions.php';
+$handler = '\\SpacePressApp\\' . $schema['actions']['aliasGraph']['handler'];
+$input = new \SpacePress\JsObject();
+$input->p['label'] = 'shared';
+echo \SpacePress\Js::jsonStringify($handler($input, new \SpacePress\JsObject()));
+"#,
+        &[
+            &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
+            &content.join("plugins/spacepress-app-typed-alias-graph/sp/app"),
+        ],
+    );
+    assert_eq!(result, json!({ "label": "shared", "count": 3 }));
+}
+
 /// A token parser shaped like picomatch's `parse()`: each branch writes through `prev`,
 /// `prev.prev` and `prev.prev.prev`, so the effect places below those bindings multiply past
 /// the solver's widening threshold. The solve restarts with them widened

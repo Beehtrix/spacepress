@@ -189,14 +189,18 @@ pub fn build(
     crate::runtime_schema::apply(runtime_lock.as_ref(), &mut ev, &mut ext)?;
     // A query's, mutation's or job's input is its handler's parameter type: read before anything
     // reads inputs (admin screens, the compiled handlers, the client).
+    // The thread can already have cached column addresses from an earlier build.
+    crate::types::JSON_TYPES.with(|types| types.borrow_mut().clear());
     let inputs = {
-        let schema = ext.schema.clone();
-        let mut c = compile::Compiler::new(&schema, &mut ev, &ext, program);
-        c.infer_inputs(&ext.roots).map_err(|d| d.phase(diag::Code::Compile))?
+        let mut c = compile::Compiler::new(&ext.schema, &mut ev, &ext, program);
+        c.infer_inputs(&ext.roots)
     };
-    compile::apply_inputs(&mut ext.schema, inputs);
+    // Inference may cache JSON types by column address. Input application can move columns,
+    // and the ability catalog is built before the main compiler resolves JSON types.
+    crate::types::JSON_TYPES.with(|types| types.borrow_mut().clear());
+    compile::apply_inputs(&mut ext.schema, inputs.map_err(|d| d.phase(diag::Code::Compile))?);
     extract::screens(&config, &mut ev, config_span, &mut ext).map_err(|d| d.phase(diag::Code::Schema))?;
-    let mut schema = ext.schema.clone();
+    drop(config);
     let roots = std::mem::take(&mut ext.roots);
     let action_results;
     let component_props;
@@ -205,7 +209,7 @@ pub fn build(
     let queried;
     let route_effects;
     let route_calls;
-    let catalog = crate::wordpress::abilities::Catalog::new(&schema, &read_lock(program)?);
+    let catalog = crate::wordpress::abilities::Catalog::new(&ext.schema, &read_lock(program)?);
     let theme = read_theme(program)?;
     // Each collection hook kind: its compiled functions, by owning plugin (None: the app).
     let mut hooks: HookFunctions = indexmap::IndexMap::new();
@@ -214,7 +218,7 @@ pub fn build(
     let previous_value;
     let mut personal_actions = Vec::new();
     let (functions, slots, settled) = {
-        let mut c = compile::Compiler::new(&schema, &mut ev, &ext, program);
+        let mut c = compile::Compiler::new(&ext.schema, &mut ev, &ext, program);
         c.abilities = catalog.clone();
         c.resolve_json_types().map_err(|d| d.phase(diag::Code::Compile))?;
         let slots = c.compile_roots(&roots).map_err(|d| d.phase(diag::Code::Compile))?;
@@ -255,7 +259,7 @@ pub fn build(
         };
         let mut handlers = Vec::new();
         // Each action: its ability's name, and every function its handler reaches.
-        let app = crate::wordpress::abilities::kebab(&schema.name);
+        let app = crate::wordpress::abilities::kebab(&ext.schema.name);
         let mut actions = Vec::new();
         for ((slot, name), root) in slots.iter().zip(&roots) {
             if let Some(plugin) = root.plugin {
@@ -311,6 +315,9 @@ pub fn build(
         route_calls = std::mem::take(&mut c.calls);
         (std::mem::take(&mut c.output), slots, settled)
     };
+    drop(roots);
+    drop(ev);
+    let mut schema = std::mem::take(&mut ext.schema);
     for ((table, kind), list) in hooks {
         let (_, name) = list.into_iter().next().expect("one hook per kind");
         schema
@@ -414,6 +421,8 @@ pub fn build(
         self::app::viewer_calls(program, app, &wordpress_uses).map_err(|d| d.phase(diag::Code::Compile))?;
     }
     route_plan::build(&mut schema, &route_effects, &route_calls);
+    drop(route_effects);
+    drop(route_calls);
     schema.wp_views =
         !wordpress_uses.is_empty() && wordpress_uses.iter().any(|u| u.kind != compile::WordPressKind::Ability);
     // Hooks run in a fixed order per collection; sort for stable output.
@@ -473,6 +482,7 @@ pub fn build(
         migrations.push(entry);
         warnings.extend(notes);
     }
+    drop(previous);
     // Each action's Ability publishes its result type as an output schema (spec §3a).
     for (name, ty) in &action_results {
         if let Some(action) = schema.actions.get_mut(name) {
