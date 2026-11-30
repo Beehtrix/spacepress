@@ -278,7 +278,7 @@ fn read(source: &str, file: u32) -> Result<Vec<Collection>> {
 /// A property's name as UTF-8, or `None` for a computed key. A name with a lone UTF-16 surrogate,
 /// which UTF-8 can't hold, is refused.
 fn property_name<'a>(file: u32, p: &a::ObjectProperty<'a>) -> Result<Option<Cow<'a, str>>> {
-    let Some(name) = p.key.static_name().filter(|_| !p.computed) else {
+    let Some(name) = p.key.static_name().filter(|_| !p.key.is_computed()) else {
         return Ok(None);
     };
     match name.into_cow_str() {

@@ -121,7 +121,10 @@ final class Blocks {
 	 * first value, so the select shows what is saved. An empty string is an unset prop (self::props).
 	 */
 	private static function attributes( array $spec ): array {
-		$attributes = $spec['attributes'];
+		// `required` inside object schemas is SpacePress's check of a Markdown tag (self::fits) and the
+		// editor's empty values, not WordPress's: core validates registered attributes on every render
+		// and would drop a block stored before a field became required.
+		$attributes = array_map( array( self::class, 'without_required' ), $spec['attributes'] );
 		foreach ( $attributes as $key => $attribute ) {
 			if ( ! isset( $attribute['enum'] ) ) {
 				continue;
@@ -134,6 +137,18 @@ final class Blocks {
 		}
 
 		return $attributes;
+	}
+
+	/** A schema with every `required` list removed, nested ones too. */
+	private static function without_required( array $schema ): array {
+		unset( $schema['required'] );
+		foreach ( array( 'items', 'properties' ) as $key ) {
+			if ( isset( $schema[ $key ] ) && is_array( $schema[ $key ] ) ) {
+				$schema[ $key ] = 'items' === $key ? self::without_required( $schema[ $key ] ) : array_map( array( self::class, 'without_required' ), $schema[ $key ] );
+			}
+		}
+
+		return $schema;
 	}
 
 	/**
@@ -214,15 +229,28 @@ final class Blocks {
 			return '';
 		}
 		$plugin->app();
-		$props = array();
-		foreach ( self::props( $spec, $attrs ) as $key => $value ) {
-			$value         = self::$marking ? self::mark( $value, $spec['fields'][ $key ] ?? array(), (string) $key ) : $value;
-			$props[ $key ] = self::js( $value, $spec['attributes'][ $key ] ?? array() );
+		$fn   = '\\SpacePressApp\\' . $function;
+		$call = static function ( bool $marked ) use ( $spec, $attrs, $content, $fn ): string {
+			$props = array();
+			foreach ( self::props( $spec, $attrs ) as $key => $value ) {
+				$value         = $marked ? self::mark( $value, $spec['fields'][ $key ] ?? array(), (string) $key ) : $value;
+				$props[ $key ] = self::js( $value, $spec['attributes'][ $key ] ?? array() );
+			}
+			// The editor places the block's inner blocks where the component puts its children.
+			$props['children'] = Html::raw( $marked && ! empty( $spec['children'] ) ? '<div data-sp-children=""></div>' : $content );
+
+			return Html::child( Html::component( $fn( ... ), new JsObject( $props ) ) );
+		};
+		try {
+			$html = $call( self::$marking );
+		} catch ( \Throwable $error ) {
+			// A component that uses a prop as a key (`ICONS[name]`) can't read a marked value: the
+			// preview renders unmarked, and its props are edited in the sidebar.
+			if ( ! self::$marking ) {
+				throw $error;
+			}
+			$html = $call( false );
 		}
-		// The editor places the block's inner blocks where the component puts its children.
-		$props['children'] = Html::raw( self::$marking && ! empty( $spec['children'] ) ? '<div data-sp-children=""></div>' : $content );
-		$fn                = '\\SpacePressApp\\' . $function;
-		$html              = Html::child( Html::component( $fn( ... ), new JsObject( $props ) ) );
 
 		// The editor's preview (core's block renderer) puts the block's own box on the output's one
 		// root element. Output with none (nothing, or bare text) or several gets one, so the block
@@ -423,6 +451,11 @@ final class Blocks {
 				array_keys( $value ),
 				static fn ( bool $ok, int|string $key ): bool => $ok && isset( $schema['properties'][ $key ] ) && ( null === $value[ $key ] || self::fits( $value[ $key ], $schema['properties'][ $key ] ) ),
 				true
+			) && array_reduce(
+				// Every field the component needs is there and set.
+				(array) ( $schema['required'] ?? array() ),
+				static fn ( bool $ok, mixed $key ): bool => $ok && is_string( $key ) && isset( $value[ $key ] ),
+				true
 			),
 			default => false,
 		};
@@ -433,7 +466,7 @@ final class Blocks {
 		return match ( true ) {
 			isset( $schema['enum'] ) => implode( ' | ', array_map( static fn ( $v ) => "\"$v\"", $schema['enum'] ) ),
 			'array' === ( $schema['type'] ?? null ) => 'a list of ' . self::takes( $schema['items'] ?? array() ),
-			'object' === ( $schema['type'] ?? null ) => 'an object with ' . implode( ', ', array_keys( $schema['properties'] ?? array() ) ),
+			'object' === ( $schema['type'] ?? null ) => 'an object with ' . implode( ', ', array_keys( $schema['properties'] ?? array() ) ) . ( array() === ( $schema['required'] ?? array() ) ? '' : ' (' . implode( ', ', (array) $schema['required'] ) . ' required)' ),
 			default => (string) ( $schema['type'] ?? 'nothing' ),
 		};
 	}
@@ -455,7 +488,8 @@ final class Blocks {
 				throw new \SpacePress\HttpError( 422, 'invalid_input', "<$tag> needs `$key`" );
 			}
 		}
-		$comment = array() === $attrs ? '' : ' ' . (string) wp_json_encode( $attrs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE );
+		// serialize_block_attributes escapes `--`, `<`, `>` and `&`, so a value holding `} -->` can't end the comment.
+		$comment = array() === $attrs ? '' : ' ' . serialize_block_attributes( $attrs );
 		return "<!-- wp:$name$comment -->\n" . ( '' === $inner ? '' : rtrim( $inner, "\n" ) . "\n" ) . "<!-- /wp:$name -->\n\n";
 	}
 
@@ -491,6 +525,7 @@ final class Blocks {
 			$spec  = $all[ $name ];
 			$attrs = '';
 			foreach ( self::props( $spec, (array) ( $block['attrs'] ?? array() ) ) as $key => $value ) {
+				$value  = self::complete( $value, $spec['attributes'][ $key ] ?? array() );
 				$attrs .= ' ' . $key . match ( true ) {
 					true === $value => '',
 					is_bool( $value ) => '={false}',
@@ -505,6 +540,66 @@ final class Blocks {
 		$flush();
 
 		return array() === $out ? '' : implode( "\n\n", $out ) . "\n";
+	}
+
+	/**
+	 * Parsed blocks with every component block's attributes completed ({@see complete()}), as
+	 * fromBlocks writes them; other blocks unchanged.
+	 *
+	 * @param list<array> $blocks parsed blocks
+	 * @return list<array>
+	 */
+	public static function completed( array $blocks ): array {
+		$all = self::all();
+		foreach ( $blocks as $i => $block ) {
+			$spec = $all[ $block['blockName'] ?? '' ] ?? null;
+			if ( null !== $spec && is_array( $block['attrs'] ?? null ) ) {
+				foreach ( $block['attrs'] as $key => $value ) {
+					$blocks[ $i ]['attrs'][ $key ] = self::complete( $value, $spec['attributes'][ $key ] ?? array() );
+				}
+			}
+			$blocks[ $i ]['innerBlocks'] = self::completed( $block['innerBlocks'] ?? array() );
+		}
+
+		return $blocks;
+	}
+
+	/**
+	 * A stored value with each required field of its objects present: a block saved before a field
+	 * became required (the sidebar used to remove a cleared field) is written back with that field's
+	 * empty value, as the editor now stores it, so the tag is one a Markdown file can hold.
+	 */
+	private static function complete( mixed $value, array $schema ): mixed {
+		if ( ! is_array( $value ) ) {
+			return $value;
+		}
+		if ( 'array' === ( $schema['type'] ?? null ) && array_is_list( $value ) ) {
+			return array_map( static fn ( mixed $item ): mixed => self::complete( $item, $schema['items'] ?? array() ), $value );
+		}
+		if ( 'object' !== ( $schema['type'] ?? null ) ) {
+			return $value;
+		}
+		foreach ( $value as $key => $member ) {
+			$value[ $key ] = self::complete( $member, $schema['properties'][ $key ] ?? array() );
+		}
+		foreach ( (array) ( $schema['required'] ?? array() ) as $key ) {
+			if ( is_string( $key ) && ! isset( $value[ $key ] ) ) {
+				$value[ $key ] = self::blank( $schema['properties'][ $key ] ?? array() );
+			}
+		}
+
+		return $value;
+	}
+
+	/** A schema's empty value, as client/inline.js `empty` makes it. */
+	private static function blank( array $schema ): mixed {
+		return match ( $schema['type'] ?? null ) {
+			'number' => 0,
+			'boolean' => false,
+			'array' => array(),
+			'object' => self::complete( array(), $schema ),
+			default => isset( $schema['enum'] ) ? (string) ( $schema['enum'][0] ?? '' ) : '',
+		};
 	}
 
 	/** Whether stored blocks hold a component block anywhere. */

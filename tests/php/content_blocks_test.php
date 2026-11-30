@@ -154,4 +154,23 @@ $path = static function ( string $marked ): string {
 };
 eq( 'each item field is marked with its path', array( $path( $marked[0]['name'] ), $marked[0]['price'], $path( $marked[0]['features'][0] ) ), array( 'tiers.0.name', 9, 'tiers.0.features.0' ) );
 
+eq( 'a non-ASCII path is marked as its UTF-8 bytes, as inline.js decodes them', $path( $call( 'mark', 'x', array( 'kind' => 'text' ), 'başlık' ) ), 'başlık' );
+
+// An object's `required` fields (Rust content_blocks: the members that aren't optional) must be there.
+$tier = array(
+	'type'       => 'object',
+	'properties' => array(
+		'name'  => array( 'type' => 'string' ),
+		'price' => array( 'type' => 'number' ),
+		'plan'  => array( 'type' => 'string' ),
+	),
+	'required'   => array( 'name', 'price' ),
+);
+eq( 'an object with its required fields fits', $call( 'fits', array( 'name' => 'Pro', 'price' => 9 ), $tier ), true );
+eq( 'cleared required fields keep their empty values and fit', $call( 'fits', array( 'name' => '', 'price' => 0 ), $tier ), true );
+eq( 'an object missing a required field does not fit', $call( 'fits', array( 'name' => 'Pro' ), $tier ), false );
+eq( 'nor one whose required field is null', $call( 'fits', array( 'name' => 'Pro', 'price' => null ), $tier ), false );
+eq( 'a list item missing a required field does not fit', $call( 'fits', array( array( 'name' => 'Pro' ) ), array( 'type' => 'array', 'items' => $tier ) ), false );
+eq( 'what the object takes names its required fields', $call( 'takes', $tier ), 'an object with name, price, plan (name, price required)' );
+
 finish( "content blocks" );

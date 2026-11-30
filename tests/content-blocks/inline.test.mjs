@@ -52,7 +52,7 @@ test("a mark spells its path in invisible characters, as the server writes it", 
   const parsed = inline.parse("Say " + mark("tiers.0.name", "Pro") + "!" + mark("ctaHref", "/go", true));
   assert.equal(parsed.clean, "Say Pro!/go");
   assert.deepEqual(parsed.marks, [
-    { path: "tiers.0.name", text: "Pro", start: 4, end: 7 },
+    { path: "tiers.0.name", text: "Pro", start: 4, end: 7, whole: true },
     { path: "ctaHref", url: true },
   ]);
   assert.equal(inline.strip(mark("a", "x") + mark("b", "/y", true)), "x/y");
@@ -153,4 +153,58 @@ test("annotate works on an inert template's content, as the editor uses it", () 
   inline.annotate(template.content, fields);
   assert.equal(template.content.querySelector("h1").getAttribute("data-sp-edit"), "heading");
   assert.equal(template.content.querySelector("img").getAttribute("src"), "/a.png");
+});
+
+// Post-merge review of #659: inline edits never store what the preview shows in place of the value.
+
+function renderWith(html, attributes) {
+  const window = new Window();
+  const root = window.document.createElement("div");
+  root.innerHTML = html;
+  inline.annotate(root, fields, attributes);
+  return root;
+}
+
+test("text the component shows as stored is editable in place", () => {
+  const root = renderWith("<h2>" + mark("heading", "Plans") + "</h2>", { heading: "Plans" });
+  assert.equal(root.querySelector("h2").getAttribute("data-sp-edit"), "heading");
+  assert.equal(root.textContent, "Plans");
+});
+
+test("text the component shortens or transforms is left to the sidebar", () => {
+  // `heading.slice(0, 5)` and `heading.toUpperCase()`: the marks hold the shown text, not the value.
+  for (const shown of ["A ver", "A VERY LONG HEADING"]) {
+    const root = renderWith("<h2>" + mark("heading", shown) + "</h2>", { heading: "A very long heading" });
+    assert.equal(root.querySelector("[data-sp-edit]"), null, shown);
+    assert.equal(root.textContent, shown, "the marks are still removed");
+  }
+});
+
+test("a text mark whose end is in another text node is left to the sidebar", () => {
+  // The component split the marked string across elements: no single node holds the prop.
+  const marked = mark("heading", "Plans");
+  const cut = marked.length - 2;
+  const root = renderWith("<h2>" + marked.slice(0, cut) + "<em>" + marked.slice(cut) + "</em></h2>", { heading: "Plans" });
+  assert.equal(root.querySelector("[data-sp-edit]"), null);
+  assert.equal(root.textContent, "Plans");
+});
+
+test("a path with non-ASCII characters round-trips through its mark", () => {
+  const fieldsUtf8 = { başlık: { kind: "text", label: "Başlık" } };
+  const window = new Window();
+  const root = window.document.createElement("div");
+  root.innerHTML = "<p>" + mark("başlık", "Merhaba") + "</p>";
+  inline.annotate(root, fieldsUtf8, { başlık: "Merhaba" });
+  assert.equal(root.querySelector("p").getAttribute("data-sp-edit"), "başlık");
+  assert.equal(inline.parse(mark("başlık", "x")).marks[0].path, "başlık");
+});
+
+test("a cleared required field inside an object keeps its empty value", () => {
+  assert.equal(inline.cleared(fields, "tiers.0.name"), "");
+  assert.equal(inline.cleared(fields, "tiers.0.price"), 0);
+  assert.equal(inline.cleared(fields, "tiers.0.plan"), undefined, "an optional field is unset");
+  assert.equal(inline.cleared(fields, "heading"), undefined, "a top-level prop is unset");
+  const attributes = { tiers: [{ name: "Pro", price: 9 }] };
+  const next = inline.change(attributes, "tiers.0.name", inline.cleared(fields, "tiers.0.name"));
+  assert.deepEqual(next, { tiers: [{ name: "", price: 9 }] });
 });

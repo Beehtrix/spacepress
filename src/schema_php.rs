@@ -466,6 +466,18 @@ pub(crate) fn render_with_variants(schema: &Schema, variants: &crate::assets::re
     if schema.public_authors {
         out.push_str("    'publicAuthors' => true,\n");
     }
+    // `defineConfig({ meta })`: the site's public title, description and images (SpacePress\Wp\SiteMeta).
+    if let Some(meta) = &schema.meta {
+        let _ = writeln!(out, "    'meta' => {},", crate::compile::php_json(&meta.json()));
+    }
+    // `defineConfig({ style })`'s sign-in fonts: WordPress.com font CDN stylesheets and each slot's stack.
+    if let Some(style) = &schema.style {
+        let _ = writeln!(
+            out,
+            "    'loginFonts' => {},",
+            crate::compile::php_json(&crate::style::login_fonts(style))
+        );
+    }
     // Written only when the config turns them off: absent is WordPress's own behaviour (spec §6).
     if !schema.xmlrpc {
         out.push_str("    'xmlrpc' => false,\n");

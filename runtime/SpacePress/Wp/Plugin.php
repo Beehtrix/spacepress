@@ -240,6 +240,7 @@ final class Plugin {
 		AppRouter::register( $this );
 		BlockTemplates::register( $this );
 		ThemeStyles::register( $this );
+		SiteMeta::register( $this );
 		\SpacePress\Render\Prebuilt::boot( $this );
 		PublicFiles::register( $this );
 		Comments::register( $this );

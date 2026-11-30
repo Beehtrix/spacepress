@@ -19,6 +19,9 @@
       "spacepress/admin": [
         "../admin.d.ts"
       ],
+      "spacepress/styles": [
+        "../styles.d.ts"
+      ],
       "spacepress/server": [
         "../server.d.ts"
       ],

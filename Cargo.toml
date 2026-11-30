@@ -22,24 +22,26 @@ image = { version = "=0.25.10", default-features = false, features = ["jpeg", "p
 imagesize = "0.15.0"
 indexmap = "2.14.2"
 oxc-css-parser = "0.0.22"
-oxc_allocator = "=0.158.0"
-oxc_ast = "=0.158.0"
-oxc_ast_visit = "=0.158.0"
-oxc_parser = "=0.158.0"
-oxc_span = "=0.158.0"
-oxc_syntax = "=0.158.0"
-oxc_codegen = "=0.158.0"
-oxc_isolated_declarations = { version = "=0.158.0", optional = true }
-oxc_semantic = "=0.158.0"
-oxc_transformer = "=0.158.0"
+oxc_allocator = "=0.160.0"
+oxc_ast = "=0.160.0"
+oxc_ast_visit = "=0.160.0"
+oxc_parser = "=0.160.0"
+oxc_span = "=0.160.0"
+oxc_syntax = "=0.160.0"
+oxc_codegen = "=0.160.0"
+oxc_isolated_declarations = { version = "=0.160.0", optional = true }
+oxc_semantic = "=0.160.0"
+oxc_transformer = "=0.160.0"
 # Minifies the client modules the app plugin ships (src/minify.rs). Pinned with the other oxc crates.
-oxc_minifier = "=0.158.0"
-pulldown-cmark = { version = "0.13.4", default-features = false }
+oxc_minifier = "=0.160.0"
+pulldown-cmark = { version = "0.13.6", default-features = false }
 regex = "1.13.1"
 ryu-js = "1.0.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 sha2 = "0.11.1"
+# The Open Graph card renderer (`spacepress::og`, the `og` feature): native only, never in the wasm build.
+takumi = { version = "=2.13.1", default-features = false, features = ["raster-backend", "svg-source", "woff2"], optional = true }
 tempfile = { version = "3.27.0", optional = true }
 ureq = { version = "3.5.0", features = ["rustls"], optional = true }
 url = "2.5.8"
@@ -65,7 +67,9 @@ boon = "0.6.1"
 [features]
 default = ["cli"]
 # The commands: project I/O, plugin downloads, the embedded PHP runtime (build.rs).
-host = ["dep:oxc_isolated_declarations"]
+host = ["dep:oxc_isolated_declarations", "og"]
+# Renders Open Graph cards with takumi (`spacepress::og`).
+og = ["dep:takumi"]
 cli = ["host", "dep:tempfile", "dep:ureq", "dep:zip", "dep:html5gum", "dep:skera", "dep:skrifa", "dep:ttf2woff2", "dep:wuff"]
 
 # oxc_transformer reaches oxc-browserslist through oxc_compat; its wasm32 build imports js-sys and

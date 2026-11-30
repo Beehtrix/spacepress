@@ -348,6 +348,90 @@ assets included: `spacepress-plugin-widget/src/Counter.tsx@sha256-…`. A new or
 changed island shows up as a lock change to review, and
 `spacepress build --frozen` refuses one the lock doesn't list.
 
+## Site identity and style
+
+`meta` is what anyone may see about the site, even when the Space is private: the page `<head>`,
+Open Graph cards, and the sign-in and access screens. `style` is how the site looks. Both are plain
+data in `defineConfig()`:
+
+```ts
+import { defineConfig } from "spacepress";
+import { defineStyle, studio } from "spacepress/styles";
+
+// A starter is a plain object: spread it and change what you want, or import a style from a package.
+const brand = defineStyle({
+  ...studio,
+  colors: { ...studio.colors, light: { ...studio.colors?.light, primary: "#0f766e" } },
+  fonts: { sans: "Inter, sans-serif", heading: "Fraunces, serif" },
+});
+
+export default defineConfig({
+  meta: {
+    title: "Field Notes",
+    description: "What we learned this week",
+    logo: "./logo.svg", // a project file, a file in public/, or an https:// URL
+  },
+  style: brand,
+});
+```
+
+### `meta`
+
+| Key | What |
+|---|---|
+| `title`, `description` | The default page title and description; a page's own `metadata` overrides them, and a layout's `title.template` doesn't wrap the site title. They also fill WordPress's Site Title and Tagline while those are empty. |
+| `logo` | The site's mark, for hosts and the default card. |
+| `favicon` | Without it, the first of `favicon.ico`, `favicon.svg`, `favicon.png`, `public/favicon.*`, `sp/app/favicon.ico`, `sp/app/icon.svg`, `sp/app/icon.png`. A Site Icon chosen in WordPress still wins. |
+| `ogImage` | Without it, `opengraph-image.png`, `public/opengraph-image.png` or `public/og.png`. Without any of those, a site with a `title` gets a 1200×630 card the build draws in its style. |
+
+An image in `public/` is served where it is (`/favicon.svg`), except a path WordPress answers itself,
+such as `/favicon.ico`, which is copied like any other file. Any other image file in the project
+(`svg`, `png`, `jpg`, `jpeg`, `webp`, `avif`, `ico`, `gif`) is copied into the app plugin's assets,
+named by a hash of its bytes. Paths must stay inside the project, and URLs must be `https://`.
+
+To draw your own card, add `opengraph-image.tsx` at the project root or in `sp/app/`. Its default
+export returns JSX made of `div`, `span`, `p`, `h1`–`h6` and `img` with `style={{ … }}` objects. Its
+first parameter is `meta` (`title`, `description`, `logo`) and its second is the style
+(`colors.<role>`, `radius`, `fonts.<slot>`). The build draws it once with
+[takumi](https://github.com/kane50613/takumi) and needs no JavaScript runtime, so anything it can't
+work out at build time (a call, a variable it doesn't know) is a build error.
+
+### `style`
+
+| Key | What |
+|---|---|
+| `appearance` | `"light"` (the default), `"dark"`, or `"system"`, which follows the visitor's setting. A `.dark` or `.light` class forces one. |
+| `colors.light`, `colors.dark` | Any of the 19 roles: `background`, `foreground`, `card`, `cardForeground`, `popover`, `popoverForeground`, `primary`, `primaryForeground`, `secondary`, `secondaryForeground`, `muted`, `mutedForeground`, `accent`, `accentForeground`, `destructive`, `destructiveForeground`, `border`, `input`, `ring`. Unset roles come from SpacePress's neutral base. A `#hex` background set without its foreground gets white or near-black text, whichever reaches WCAG AA (4.5:1). |
+| `radius` | `none`, `sm`, `md`, `lg`, `xl`, `full`, or any length. |
+| `fonts` | `sans`, `heading` (defaults to `sans`), `mono`. |
+| `layout` | `contentWidth` and `wideWidth`. |
+| `tokens` | More CSS variables, the same in both modes. |
+
+`"spacepress/styles"` exports `defaultStyle`, `editorial`, `studio` and `docs`, plus the palettes
+`slate`, `zinc`, `stone`, `indigo`, `emerald`, `amber` and `rose`. Every foreground in each one meets
+4.5:1 on its background, in light and dark.
+
+`spacepress build` compiles `style` into three outputs:
+
+- **WordPress Global Styles.** A generated theme.json in the app plugin holds the palette, the font
+  families, the radius sizes and the layout widths. It is merged into the theme layer, so the public
+  site and the block editor canvas render with the same values, and the site owner can still change
+  them in the Styles screen. `sp/theme.json`, when you have one, is merged over it by preset slug:
+  your colors are added to the generated ones, and a color with the same slug replaces it.
+- **CSS variables and Tailwind v4.** The site and the editor canvas get `--background`, `--primary`,
+  `--radius`, `--font-sans`, `--font-heading`, `--font-mono` and the rest, with the dark variant.
+  `sp/_generated/theme.css` maps them to Tailwind utilities (`bg-primary`, `text-muted-foreground`,
+  `rounded-lg`, `font-heading`).
+- **Host tokens.** `sp/_generated/theme-tokens.css` (also shipped as the app plugin's
+  `sp/app/theme-tokens.css`) holds the same names with fixed values and no WordPress variables.
+
+The `style` entry of `spacepress-manifest.json` lists the colors, fonts, radius and the sheet's path,
+with `loginFonts` for the sign-in screen: a `https://fonts-api.wp.com/css2` stylesheet for each font
+WordPress.com's font CDN serves, and each slot's stack. A font the CDN doesn't serve falls back to
+the system stack there, so the sign-in screen never loads fonts from another host. The `meta` entry
+lists the title, description and each image's `url`, `kind` (`asset`, `public` or `url`) and asset
+file. A config without `meta` and `style` builds as before.
+
 ## Static export
 
 Set `output: "static"` in `defineConfig()` and export `staticParams()` on dynamic routes, then run `spacepress export` to emit a standalone static site to `sp/dist/static/`.

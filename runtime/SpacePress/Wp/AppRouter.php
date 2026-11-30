@@ -1413,7 +1413,8 @@ final class AppRouter {
 		$template = null;
 		$title    = null;
 		$out      = array();
-		foreach ( $metadata as $meta ) {
+		// `defineConfig({ meta })` first, so the root layout and the page override it field by field.
+		foreach ( array( SiteMeta::defaults(), ...$metadata ) as $meta ) {
 			foreach ( $meta as $key => $value ) {
 				if ( 'title' === $key ) {
 					if ( is_array( $value ) ) {

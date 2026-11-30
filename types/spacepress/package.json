@@ -18,6 +18,10 @@
     "./admin": {
       "types": "./admin.d.ts"
     },
+    "./styles": {
+      "types": "./styles.d.ts",
+      "default": "./stubs/styles.mjs"
+    },
     "./server": {
       "types": "./server.d.ts",
       "browser": "./stubs/server.mjs",

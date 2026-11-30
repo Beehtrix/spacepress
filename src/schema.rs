@@ -743,6 +743,12 @@ pub struct Schema {
     pub retention: Option<Retention>,
     /// Opt-in migration providers registered by plugins (`use: [destructiveMigrations()]`).
     pub migration_providers: Vec<MigrationProviderConfig>,
+    /// `defineConfig({ style })` resolved (`crate::style`): `None` when the config sets no style, and
+    /// the build ships only `sp/theme.json`, as before.
+    pub style: Option<crate::style::Resolved>,
+    /// `defineConfig({ meta })` resolved (`crate::meta`), when set or discovered: the site's public
+    /// title, description and images. Managed image copies are in `assets` too.
+    pub meta: Option<crate::meta::Resolved>,
     /// `defineConfig({ permalinks })`: optional explicit permalink map for headless sites (`frontend: "https://..."`).
     pub permalinks: IndexMap<String, String>,
 }
@@ -817,6 +823,8 @@ impl Default for Schema {
             runtime_schema: None,
             retention: None,
             migration_providers: Vec::new(),
+            style: None,
+            meta: None,
             permalinks: IndexMap::new(),
         }
     }

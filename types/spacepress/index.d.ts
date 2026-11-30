@@ -47,6 +47,65 @@ export type RetentionConfig =
       revisions?: "forever" | RevisionRetention;
     };
 
+/** The semantic color roles of a style, the shadcn/ui and Tailwind v4 names (`--card-foreground` is `cardForeground`). */
+export interface StyleColors {
+  background: string;
+  foreground: string;
+  card: string;
+  cardForeground: string;
+  popover: string;
+  popoverForeground: string;
+  primary: string;
+  primaryForeground: string;
+  secondary: string;
+  secondaryForeground: string;
+  muted: string;
+  mutedForeground: string;
+  accent: string;
+  accentForeground: string;
+  destructive: string;
+  destructiveForeground: string;
+  border: string;
+  input: string;
+  ring: string;
+}
+
+/**
+ * `defineConfig({ style })`: the site's look as plain data. Start from a starter in `"spacepress/styles"`
+ * (or a package's style) and spread what you change. Every value is one CSS value. The build generates
+ * the site's theme.json, CSS variables, Tailwind tokens and host tokens from it.
+ */
+export interface StyleConfig {
+  /** `"light"` (the default), `"dark"`, or `"system"`: follows the visitor's setting; `.dark`/`.light` force one. */
+  appearance?: "light" | "dark" | "system";
+  /** Colors over SpacePress's neutral base. A `#hex` background set without its foreground gets readable text (WCAG AA). */
+  colors?: { light?: Partial<StyleColors>; dark?: Partial<StyleColors> };
+  /** The base radius: a size name, or any length. Default `0.625rem`. */
+  radius?: "none" | "sm" | "md" | "lg" | "xl" | "full" | (string & {});
+  /** Font stacks. `heading` defaults to `sans`. The sign-in screen loads a family only from WordPress.com's font CDN. */
+  fonts?: { sans?: string; heading?: string; mono?: string };
+  /** Content and wide widths. Default `40rem` and `64rem`. */
+  layout?: { contentWidth?: string; wideWidth?: string };
+  /** More CSS variables, the same in both modes. Lowercase names. */
+  tokens?: Record<string, string>;
+}
+
+/**
+ * `defineConfig({ meta })`: what anyone may see about the site, even when the Space is private: the page
+ * `<head>`, Open Graph cards, and the sign-in and access screens. An image is an `https://` URL, a file
+ * under `public/` (served where it is), or another image file in the project (copied into the app's assets).
+ */
+export interface PublicMeta {
+  title?: string;
+  description?: string;
+  /** `"./logo.svg"`, `"./public/logo.svg"`, `"./assets/mark.svg"`, or an `https://` URL. */
+  logo?: string;
+  /** Default: the first of `favicon.ico|svg|png`, `public/favicon.*`, `<dir>/app/favicon.ico` or `<dir>/app/icon.svg|png`. */
+  favicon?: string;
+  /** Default: `opengraph-image.png`, `public/opengraph-image.png`, `public/og.png`, else a card the build draws from `title`. */
+  ogImage?: string;
+}
+
 /** Which rows a query includes when soft deletes are enabled. Default: `"exclude"`. */
 export type DeletedMode = "exclude" | "include" | "only";
 
@@ -1451,6 +1510,14 @@ export interface ConfigInput<TLocales extends LocalesConfig = LocalesConfig> {
    * writes a site that needs no WordPress to serve it.
    */
   output?: "server" | "static";
+  /** The site's public identity: title, description, logo, favicon, Open Graph image. */
+  meta?: PublicMeta;
+  /**
+   * The site's look, compiled at build time into WordPress Global Styles (the public site and the block
+   * editor canvas), Tailwind v4 tokens in `sp/_generated/theme.css`, and `sp/_generated/theme-tokens.css`
+   * for hosts. `sp/theme.json`, when it exists, still applies over it.
+   */
+  style?: StyleConfig;
   /**
    * Global retention policy for soft-deleted rows and revisions. Default `"forever"` (never auto-purge;
    * WordPress's 30-day `wp_scheduled_delete` is unhooked for SpacePress post types unless configured).

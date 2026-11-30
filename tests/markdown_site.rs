@@ -81,3 +81,54 @@ fn a_folder_with_nothing_to_build_says_what_to_add() {
         "nothing written"
     );
 }
+
+/// A link through a symlinked folder (`img/` pointing outside the project) never ships the file it
+/// reaches: the build resolves the folder and the project before it copies anything public.
+#[cfg(unix)]
+#[test]
+fn a_symlinked_folder_never_ships_a_file_from_outside_the_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("secret.png"), b"\x89PNG\r\n\x1a\nsecret").unwrap();
+    let project = dir.path().join("notes");
+    std::fs::create_dir_all(&project).unwrap();
+    std::os::unix::fs::symlink(&outside, project.join("img")).unwrap();
+    std::fs::write(project.join("index.md"), "# Notes\n\n![leak](img/secret.png)\n").unwrap();
+
+    let out = first().arg("build").arg(&project).output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let plugin = project.join("sp/dist/wp-content/plugins/spacepress-app-notes");
+    assert!(
+        !plugin.join("public/img/secret.png").exists(),
+        "the outside file stays out"
+    );
+    let bodies = std::fs::read_to_string(plugin.join("sp/app/content.php")).unwrap();
+    assert!(
+        bodies.contains("![leak](img/secret.png)"),
+        "the link is left as written: {bodies}"
+    );
+}
+
+/// An `emails/` symlink cycle can't hang detection, and a template only a symlink reaches (which the
+/// loader never loads) doesn't stop the folder building as Markdown.
+#[cfg(unix)]
+#[test]
+fn a_symlink_under_emails_neither_loops_nor_counts_as_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let project = dir.path().join("notes");
+    std::fs::create_dir_all(project.join("emails")).unwrap();
+    std::os::unix::fs::symlink(&project, project.join("emails/up")).unwrap();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("welcome.tsx"), "export default () => null;").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, project.join("emails/linked")).unwrap();
+    std::fs::write(project.join("index.md"), "# Notes\n").unwrap();
+    let out = first().arg("build").arg(&project).output().unwrap();
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(
+        project
+            .join("sp/dist/wp-content/plugins/spacepress-app-notes/sp/app/content.php")
+            .is_file()
+    );
+}

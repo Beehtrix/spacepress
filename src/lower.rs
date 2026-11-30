@@ -744,7 +744,7 @@ impl Lowerer {
                     a::ClassElement::TSIndexSignature(_) if self.erase_types => {}
                     a::ClassElement::PropertyDefinition(p) => {
                         let Some(name) = self.class_member_name(&p.key) else {
-                            if p.computed
+                            if p.key.is_computed()
                                 && !p.r#static
                                 && p.decorators.is_empty()
                                 && !p.declare
@@ -769,7 +769,7 @@ impl Lowerer {
                                 "rename the member",
                             );
                         }
-                        if p.computed
+                        if p.key.is_computed()
                             || !p.decorators.is_empty()
                             || p.declare
                             || type_only(p.accessibility.is_some_and(|a| a != a::TSAccessibility::Public))
@@ -802,7 +802,9 @@ impl Lowerer {
                             span: self.sp(p.span),
                         });
                     }
-                    a::ClassElement::MethodDefinition(m) if m.computed && self.class_member_name(&m.key).is_none() => {
+                    a::ClassElement::MethodDefinition(m)
+                        if m.key.is_computed() && self.class_member_name(&m.key).is_none() =>
+                    {
                         // `[key](...) {}`: the evaluator requires the key to be a symbol.
                         if m.kind != a::MethodDefinitionKind::Method
                             || !m.decorators.is_empty()
@@ -870,7 +872,7 @@ impl Lowerer {
                                 "rename the member",
                             );
                         }
-                        if m.computed
+                        if m.key.is_computed()
                             || !m.decorators.is_empty()
                             || type_only(m.accessibility.is_some_and(|a| a != a::TSAccessibility::Public))
                         {
@@ -1586,7 +1588,7 @@ impl Lowerer {
                                     "use a plain property or a function",
                                 );
                             }
-                            if !p.computed && p.key.is_specific_static_name("__proto__") {
+                            if !p.key.is_computed() && p.key.is_specific_static_name("__proto__") {
                                 // `__proto__: null` makes a null-prototype object. Any other
                                 // value would install a prototype, which SpacePress doesn't model;
                                 // shorthand and methods define an own property only in name.
@@ -1598,7 +1600,7 @@ impl Lowerer {
                                     return self.unsupported(p.span, "prototype setter syntax", "only `__proto__: null` is supported; use a computed ['__proto__'] key for an own data property; custom prototypes aren't supported");
                                 }
                             }
-                            let key = if p.computed {
+                            let key = if p.key.is_computed() {
                                 PropKey::Computed(self.expr(p.key.to_expression())?)
                             } else {
                                 match self.static_name(&p.key) {
@@ -2107,7 +2109,7 @@ impl Lowerer {
                             props.push((PropKey::Static(id.binding.name.to_string()), pattern));
                         }
                         a::AssignmentTargetProperty::AssignmentTargetPropertyProperty(pp) => {
-                            let key = if pp.computed {
+                            let key = if pp.name.is_computed() {
                                 PropKey::Computed(self.expr(pp.name.to_expression())?)
                             } else {
                                 match self.static_name(&pp.name) {
@@ -2337,7 +2339,10 @@ impl Lowerer {
         for m in members {
             match m {
                 a::TSSignature::TSPropertySignature(p) => {
-                    if matches!(p.key, a::PropertyKey::NumericLiteral(_)) {
+                    if matches!(
+                        p.key,
+                        a::PropertyKey::NumericLiteral(_) | a::PropertyKey::StaticNumericLiteral(_)
+                    ) {
                         return self.unsupported(
                             p.span,
                             "numeric property names in types",
@@ -2378,7 +2383,10 @@ impl Lowerer {
                     return Ok(TyAnn::Map(Box::new(self.ty(&i.type_annotation.type_annotation)?)));
                 }
                 a::TSSignature::TSMethodSignature(ms) => {
-                    if matches!(ms.key, a::PropertyKey::NumericLiteral(_)) {
+                    if matches!(
+                        ms.key,
+                        a::PropertyKey::NumericLiteral(_) | a::PropertyKey::StaticNumericLiteral(_)
+                    ) {
                         return self.unsupported(
                             ms.span,
                             "numeric property names in types",

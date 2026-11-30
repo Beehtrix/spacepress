@@ -112,6 +112,8 @@ pub struct Extracted {
     pub uses: Vec<crate::plugins::Plugin>,
     /// Source spans for each entry in `defineConfig({ permalinks })`.
     pub permalink_spans: IndexMap<String, Span>,
+    /// `defineConfig({ meta })` as written, and its span, for `pipeline::build` to resolve its images.
+    pub meta: Option<(crate::meta::Config, Span)>,
     /// `ref()` fields, for their relations once every kind is extracted.
     refs: Vec<RefField>,
 }
@@ -153,6 +155,8 @@ const CONFIG_KEYS: &[&str] = &[
     "runtimeSchema",
     "seed",
     "retention",
+    "meta",
+    "style",
     "permalinks",
 ];
 /// `extend("posts" | "pages", options)`: what may change about WordPress's own posts and pages.
@@ -325,6 +329,7 @@ pub fn extract(config: &Value, ev: &mut Evaluator<'_>, config_span: Span, defaul
         plugins: None,
         uses: Vec::new(),
         permalink_spans: IndexMap::new(),
+        meta: None,
     };
 
     out.schema.name = match cfg_map.get("name") {
@@ -375,6 +380,31 @@ pub fn extract(config: &Value, ev: &mut Evaluator<'_>, config_span: Span, defaul
         ev,
         span_of(ev, config, "retention", config_span),
     )?;
+    out.schema.style = match cfg_map.get("style") {
+        None | Some(Value::Undef) => None,
+        Some(value) => {
+            let span = span_of(ev, config, "style", config_span);
+            let json = plain_json(value, span, "style")?;
+            let config = crate::style::Config::from_json(&json).map_err(|e| {
+                Diag::new(span, e).help(
+                    "spread a starter and override it: `import { studio } from \"spacepress/styles\"`, then `style: { ...studio, radius: \"md\" }`",
+                )
+            })?;
+            Some(config.resolve())
+        }
+    };
+    // Its images are read beside the config once the program's files are at hand (`pipeline::build`).
+    out.meta = match cfg_map.get("meta") {
+        None | Some(Value::Undef) => None,
+        Some(value) => {
+            let span = span_of(ev, config, "meta", config_span);
+            let json = plain_json(value, span, "meta")?;
+            let config = crate::meta::Config::from_json(&json).map_err(|e| {
+                Diag::new(span, e).help("meta: { title, description, logo: \"./logo.svg\", favicon, ogImage }")
+            })?;
+            Some((config, span))
+        }
+    };
     let runtime_schema = span_of(ev, config, "runtimeSchema", config_span);
     out.schema.runtime_schema = bool_option(&cfg_map, "runtimeSchema", false, runtime_schema)?.then(Default::default);
     out.schema.frontend = match cfg_map.get("frontend") {

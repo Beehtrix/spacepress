@@ -1260,6 +1260,9 @@ impl<'p> Evaluator<'p> {
         if source == crate::loader::ADMIN_MODULE {
             return admin_export(name, span);
         }
+        if source == crate::loader::STYLES_MODULE {
+            return styles_export(name, span);
+        }
         if source == crate::loader::DANGER_MODULE {
             return match name {
                 "destructiveMigrations" | "default" => Ok(Value::Builtin(Builtin::DestructiveMigrations)),
@@ -3289,6 +3292,7 @@ impl<'p> Evaluator<'p> {
             Builtin::Ref => Some("ref"),
             Builtin::Terms => Some("terms"),
             Builtin::DefineConfig => Some("defineConfig"),
+            Builtin::DefineStyle => Some("defineStyle"),
             Builtin::Env => Some("env"),
             Builtin::Files => Some("files"),
             Builtin::Job => Some("job"),
@@ -3476,6 +3480,7 @@ impl<'p> Evaluator<'p> {
                 "declare `location: ref(locations)` on the referencing kind; `with: { location: true }` loads the row, and the target gets the reverse list named after the referencing kind",
             ),
             Builtin::DefineConfig => Ok(arg(0)),
+            Builtin::DefineStyle => Ok(arg(0)),
             Builtin::AdminScreen => match arg(0) {
                 config @ Value::Object(_) => {
                     let value = Value::Screen(Rc::new(ActionVal::object(config, span)));
@@ -4917,6 +4922,45 @@ fn admin_export(name: &str, span: Span) -> R<Value> {
             return Err(Ctl::Err(d));
         }
     }))
+}
+
+/// `"spacepress/styles"`: each starter is a fresh plain object, so a config that changes its copy
+/// changes nothing another import sees; `defineStyle` returns what it's given, typed.
+fn styles_export(name: &str, span: Span) -> R<Value> {
+    if name == "defineStyle" {
+        return Ok(Value::Builtin(Builtin::DefineStyle));
+    }
+    if matches!(name, "StyleConfig" | "StyleColors") {
+        return Ok(Value::Undef);
+    }
+    match crate::style::starters().into_iter().find(|(n, _)| *n == name) {
+        Some((_, value)) => Ok(from_json(&value)),
+        None => err_help(
+            span,
+            format!("\"spacepress/styles\" has no export named `{name}`"),
+            format!(
+                "import one of {}, or `defineStyle`",
+                crate::style::starters()
+                    .iter()
+                    .map(|(n, _)| *n)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        ),
+    }
+}
+
+/// A JSON value as the evaluator's plain data.
+fn from_json(value: &serde_json::Value) -> Value {
+    use serde_json::Value as J;
+    match value {
+        J::Null => Value::Null,
+        J::Bool(b) => Value::Bool(*b),
+        J::Number(n) => Value::Num(n.as_f64().unwrap_or(0.0)),
+        J::String(s) => Value::str(s),
+        J::Array(items) => Value::Array(Rc::new(std::cell::RefCell::new(items.iter().map(from_json).collect()))),
+        J::Object(map) => Value::object(map.iter().map(|(k, v)| (k.clone(), from_json(v))).collect()),
+    }
 }
 
 fn sp_export(name: &str, span: Span) -> R<Value> {

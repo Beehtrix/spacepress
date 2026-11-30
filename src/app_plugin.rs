@@ -120,6 +120,26 @@ fn build_files(
             (serde_json::to_string_pretty(theme).expect("JSON") + "\n").into_bytes(),
         ));
     }
+    // `defineConfig({ style })`: its theme.json with the project's file merged over it, the semantic
+    // variables and dark variant the runtime inlines on the site and in the editor canvas, and the
+    // build-time token sheet a host loads for its own UI.
+    if let Some(style) = &schema.style {
+        let layer = crate::theme::combine(Some(crate::theme::theme_json(style)), built.theme.clone())
+            .expect("a generated layer");
+        let light = crate::theme::site_palette(style, built.theme.as_ref());
+        files.push((
+            at(crate::theme::PRESET_SHIPPED),
+            (serde_json::to_string_pretty(&layer).expect("JSON") + "\n").into_bytes(),
+        ));
+        files.push((
+            at(crate::theme::RUNTIME_SHIPPED),
+            crate::theme::runtime_css(style, &light).into_bytes(),
+        ));
+        files.push((
+            at(crate::theme::HOST_SHIPPED),
+            crate::theme::host_css(style, &light).into_bytes(),
+        ));
+    }
     // Each `page.md`'s Markdown, which the site stores as a WordPress Page on its first request.
     if let Some(bodies) = crate::content_page::bodies_php(schema) {
         files.push((at("sp/app/content.php"), bodies.into_bytes()));

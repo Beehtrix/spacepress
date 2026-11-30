@@ -36,6 +36,7 @@ const MODULES: &[(&str, &str)] = &[
     ("spacepress/server/wp", "server-wp.d.ts"),
     ("spacepress/commerce", "commerce.d.ts"),
     ("spacepress/admin", "admin.d.ts"),
+    ("spacepress/styles", "styles.d.ts"),
     ("react", "react-shim.d.ts"),
 ];
 
@@ -102,6 +103,47 @@ const NOT_USED: &[(&str, &str)] = &[
     ("page export PUT", "GET and POST exercise the handler compiler"),
     ("page export PATCH", "GET and POST exercise the handler compiler"),
     ("page export DELETE", "GET and POST exercise the handler compiler"),
+    // A site spreads one starter; src/style.rs tests every starter's contrast and that each composes.
+    (
+        "spacepress/styles::amber",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::defaultStyle",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::docs",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::emerald",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::indigo",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::rose",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::slate",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::stone",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::studio",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
+    (
+        "spacepress/styles::zinc",
+        "a starter is an alternative to the editorial one the example spreads",
+    ),
 ];
 
 fn files(dir: &Path) -> Vec<PathBuf> {
@@ -124,7 +166,7 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 fn key_name(key: &PropertyKey) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(s) => s.value.as_str().map(str::to_string),
+        PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => s.value.as_str().map(str::to_string),
         _ => None,
     }
 }
@@ -513,6 +555,24 @@ fn scan(path: &Path, app: &Path, used: &mut Used) {
                         }
                     } else {
                         used.member_calls.insert((module.clone(), name.clone(), path));
+                    }
+                }
+            }
+            // `{ ...editorial }`: an exported object spread into a value (a style starter) is used.
+            AstKind::SpreadElement(spread) => {
+                if let Expression::Identifier(id) = unwrap(&spread.argument)
+                    && let Some((module, name)) = resolve(id)
+                {
+                    used.called.insert((module.clone(), name.clone()));
+                }
+            }
+            AstKind::ObjectExpression(object) => {
+                for property in &object.properties {
+                    if let ObjectPropertyKind::SpreadProperty(spread) = property
+                        && let Expression::Identifier(id) = unwrap(&spread.argument)
+                        && let Some((module, name)) = resolve(id)
+                    {
+                        used.called.insert((module.clone(), name.clone()));
                     }
                 }
             }

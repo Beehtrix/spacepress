@@ -415,7 +415,7 @@ fn validate_woff1_tables(bytes: &[u8], count: usize, declared_size: usize) -> Op
     let directory_end = 44 + 20 * count;
     let mut output_size = 12 + 16 * count;
     let mut ranges = Vec::with_capacity(count);
-    for entry in bytes.get(44..directory_end)?.chunks_exact(20) {
+    for entry in bytes.get(44..directory_end)?.as_chunks::<20>().0 {
         let offset = word(&entry[4..8]);
         let stored = word(&entry[8..12]);
         let original = word(&entry[12..16]);

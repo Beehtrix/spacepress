@@ -161,8 +161,14 @@ fn prop(path: &str, parents: &[&str], ty: &Ty) -> Result<(Value, Value), (String
                 properties.insert(key.clone(), schema);
                 fields.insert(key.clone(), field);
             }
+            // The attribute schema lists the fields a stored object must have (`Blocks::fits` and core's
+            // REST validation check it); an object with none required has no `required`.
+            let mut schema = json!({ "type": "object", "properties": properties });
+            if !required.is_empty() {
+                schema["required"] = Value::Array(required.clone());
+            }
             (
-                json!({ "type": "object", "properties": properties }),
+                schema,
                 json!({ "kind": "object", "label": label, "fields": fields, "required": required }),
             )
         }
@@ -382,7 +388,16 @@ mod tests {
                 "price": { "type": "number" },
                 "features": { "type": "array", "items": { "type": "string" } },
                 "featured": { "type": "boolean" },
-            } } })
+            }, "required": ["name", "price"] } })
+        );
+        // An object with nothing required has no `required` in its schema.
+        assert!(b.attributes["image"].get("required").is_some());
+        let optional = obj(&[("settings", obj(&[("dense", Ty::Bool, true)]), true)]);
+        let o = block("acme", "sp/components/x.tsx#X", &optional, span()).unwrap();
+        assert!(
+            o.attributes["settings"].get("required").is_none(),
+            "{}",
+            o.attributes["settings"]
         );
         let tiers = &b.fields["tiers"];
         assert_eq!(tiers["kind"], "list");

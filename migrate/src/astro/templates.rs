@@ -358,7 +358,7 @@ fn rewrite(module: &str, page: bool, on_demand: bool, infer_props: bool) -> Resu
                                     .map(|p| {
                                         p.key
                                             .static_name()
-                                            .filter(|_| !p.computed)
+                                            .filter(|_| !p.key.is_computed())
                                             .and_then(|n| n.as_str().map(str::to_owned))
                                             .ok_or_else(|| "review computed keys in Astro.props".to_owned())
                                     })

@@ -19,11 +19,10 @@
 	const MARK = new RegExp(START + '([' + DIGITS.join('') + ']*)(' + TEXT + ')?', 'g');
 	const STRAY = new RegExp(START + '[' + DIGITS.join('') + ']*' + TEXT + '?|' + END, 'g');
 
-	/** `title` → its mark, as Blocks::mark writes it: two bits per character. */
+	/** `title` → its mark, as Blocks::mark writes it: two bits at a time of each UTF-8 byte. */
 	function code(path) {
 		let out = '';
-		for (const c of path) {
-			const byte = c.charCodeAt(0);
+		for (const byte of new TextEncoder().encode(path)) {
 			for (let shift = 6; shift >= 0; shift -= 2) {
 				out += DIGITS[(byte >> shift) & 3];
 			}
@@ -31,16 +30,17 @@
 		return out;
 	}
 
+	/** A mark's path: four digits per byte, the bytes UTF-8, as Blocks::mark encodes them. */
 	function decode(digits) {
-		let out = '';
+		const bytes = [];
 		for (let i = 0; i + 4 <= digits.length; i += 4) {
 			let byte = 0;
 			for (let j = 0; j < 4; j++) {
 				byte = (byte << 2) | DIGITS.indexOf(digits[i + j]);
 			}
-			out += String.fromCharCode(byte);
+			bytes.push(byte);
 		}
-		return out;
+		return new TextDecoder().decode(new Uint8Array(bytes));
 	}
 
 	/** A text prop as the marked preview holds it; `url` marks a media or link prop instead. */
@@ -62,8 +62,10 @@
 			const path = decode(m[1]);
 			if (m[2]) {
 				const end = value.indexOf(END, MARK.lastIndex);
-				const text = value.slice(MARK.lastIndex, end === -1 ? undefined : end).replace(STRAY, '');
-				marks.push({ path, text, start: clean.length, end: clean.length + text.length });
+				const raw = value.slice(MARK.lastIndex, end === -1 ? undefined : end);
+				const text = raw.replace(STRAY, '');
+				// `whole`: the text ends in this string and holds no other mark, so it is all of the prop.
+				marks.push({ path, text, start: clean.length, end: clean.length + text.length, whole: end !== -1 && text === raw });
 				clean += text;
 				at = end === -1 ? value.length : end + 1;
 			} else {
@@ -87,8 +89,12 @@
 	 * - a list item: `data-sp-edit-item="tiers.0"` on the largest element that shows only that item,
 	 *   and `data-sp-edit-list="tiers"` on the element that holds the items.
 	 * `fields` are the block's fields (Rust `content_blocks::Block::fields`), for which paths are lists.
+	 * With `stored` (the block's attributes), text is editable in place only where the preview shows the stored value as it
+	 * is: a component that shortens or transforms it (`title.slice(0, 40)`, `toUpperCase()`) leaves that
+	 * prop to the sidebar, so typing never stores the shown text over the real one.
 	 */
-	function annotate(container, fields) {
+	function annotate(container, fields, stored) {
+		const shows = (m) => m.whole && (stored === undefined || String(get(stored, m.path) ?? '') === m.text);
 		const doc = container.ownerDocument;
 		const marked = [];
 		(function walk(node) {
@@ -111,7 +117,11 @@
 				return;
 			}
 			const parent = node.parentNode;
-			const texts = marks.filter((m) => !m.url);
+			const texts = marks.filter((m) => !m.url && shows(m));
+			if (texts.length === 0) {
+				node.nodeValue = clean;
+				return;
+			}
 			const alone = texts.length === 1 && parent.childNodes.length === 1 && parent !== container && clean.trim() === texts[0].text.trim();
 			if (alone) {
 				node.nodeValue = clean;
@@ -297,6 +307,24 @@
 		}
 	}
 
+	/**
+	 * What a cleared prop becomes: a required field inside an object or list item keeps its empty
+	 * value (`""`, `0`, …), so the stored object still has every field the component needs; anything
+	 * else is unset.
+	 */
+	function cleared(fields, path) {
+		const segments = split(path);
+		const key = segments.pop();
+		if (segments.length === 0) {
+			return undefined;
+		}
+		const parent = field(fields, segments.join('.'));
+		if (parent && parent.kind === 'object' && (parent.required || []).includes(String(key))) {
+			return empty(parent.fields[key]);
+		}
+		return undefined;
+	}
+
 	/** List edits, each a new list: add (after `index`, or at the end), move by `by`, remove. */
 	function add(list, item, index) {
 		const out = (list || []).slice();
@@ -336,5 +364,5 @@
 		return parse(value).clean;
 	}
 
-	return { mark, parse, strip, annotate, lists, get, set, change, field, empty, add, move, remove, alt };
+	return { mark, parse, strip, annotate, lists, get, set, change, field, empty, cleared, add, move, remove, alt };
 });

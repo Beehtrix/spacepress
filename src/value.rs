@@ -285,6 +285,8 @@ pub enum Builtin {
     Store,
     DefineRelations,
     DefineConfig,
+    /// `defineStyle(style)` from `"spacepress/styles"`: the style, as given.
+    DefineStyle,
     DefinePlugin,
     /// `destructiveMigrations(options?)` from `"spacepress/danger"`.
     DestructiveMigrations,

@@ -115,7 +115,7 @@ impl Layout {
             };
             let is_dir = match &prop.key {
                 PropertyKey::StaticIdentifier(id) => id.name == "dir",
-                PropertyKey::StringLiteral(s) => s.value == "dir",
+                PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => s.value == "dir",
                 _ => false,
             };
             if !is_dir {
@@ -224,6 +224,11 @@ impl Layout {
 
     pub fn theme_tokens(&self) -> String {
         self.rel("_generated/theme.css")
+    }
+
+    /// `defineConfig({ style })`'s host token sheet (`crate::theme::host_css`).
+    pub fn theme_host_tokens(&self) -> String {
+        self.rel("_generated/theme-tokens.css")
     }
 
     pub fn frontend_styles(&self) -> String {

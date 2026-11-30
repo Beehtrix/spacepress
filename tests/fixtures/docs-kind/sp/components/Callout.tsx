@@ -1,7 +1,7 @@
 // Server components content may use as blocks: in a Markdown file, `<Callout type="warning">…</Callout>`.
 import type { ReactNode } from "spacepress/app";
 
-export const blocks = ["Callout", "Badge", "Status", "Plans"];
+export const blocks = ["Callout", "Badge", "Status", "Plans", "Glyph"];
 
 export function Callout({ type, title, children }: { type: "note" | "warning"; title?: string; children?: ReactNode }) {
   return (
@@ -31,4 +31,14 @@ export function Plans({ heading, image, ctaLabel, ctaHref, tiers }: { heading: s
       {ctaHref && <a className="cta" href={ctaHref}>{ctaLabel}</a>}
     </section>
   );
+}
+
+// A prop used as a key: the marked preview can't find `ICONS[name]`, so the editor renders it unmarked.
+const ICONS: Record<string, string> = { star: "★", heart: "♥" };
+export function Glyph({ name }: { name: string }) {
+  const icon = ICONS[name];
+  if (icon === undefined) {
+    throw new Error(`no icon named ${name}`);
+  }
+  return <span className="glyph">{icon}</span>;
 }

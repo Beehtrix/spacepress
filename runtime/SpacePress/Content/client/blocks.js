@@ -19,31 +19,36 @@
 
 	// ------------------------------------------------------------------ sidebar fields
 
-	function control(f, value, onChange, key) {
+	/**
+	 * A sidebar field. `required`: the field is required inside its object, so clearing it stores its
+	 * empty value (`""`, `0`) and the object keeps every field the component needs.
+	 */
+	function control(f, value, onChange, key, required) {
 		const label = f.label || key;
+		const empty = required ? inline.empty(f) : undefined;
 		switch (f.kind) {
 			case 'choice': {
 				const options = [{ label: '', value: '' }].concat((f.options || []).map((v) => ({ label: v, value: v })));
-				return el(SelectControl, { key, label, value: value ?? '', options, onChange: (v) => onChange(v === '' ? undefined : v) });
+				return el(SelectControl, { key, label, value: value ?? '', options, onChange: (v) => onChange(v === '' ? empty : v) });
 			}
 			case 'boolean':
 				return el(ToggleControl, { key, label, checked: !!value, onChange: (v) => onChange(v) });
 			case 'number':
-				return el(TextControl, { key, label, type: 'number', value: value ?? '', onChange: (v) => onChange(v === '' ? undefined : Number(v)) });
+				return el(TextControl, { key, label, type: 'number', value: value ?? '', onChange: (v) => onChange(v === '' ? empty : Number(v)) });
 			case 'media':
 				return el(
 					BaseControl,
 					{ key, label, id: 'sp-' + key },
 					value ? el('img', { src: value, alt: '', style: { display: 'block', maxWidth: '100%', maxHeight: 120, marginBottom: 8 } }) : null,
 					el(MediaUploadCheck, null, el(MediaUpload, { allowedTypes: ['image'], onSelect: (media) => onChange(media.url), render: ({ open }) => el(Button, { variant: 'secondary', onClick: open }, value ? __('Replace') : __('Choose image')) })),
-					el(TextControl, { label: __('URL'), hideLabelFromVision: true, value: value ?? '', onChange: (v) => onChange(v === '' ? undefined : v) })
+					el(TextControl, { label: __('URL'), hideLabelFromVision: true, value: value ?? '', onChange: (v) => onChange(v === '' ? empty : v) })
 				);
 			case 'object':
 				return el(
 					'fieldset',
 					{ key, className: 'sp-field-object', style: { border: '1px solid #ddd', padding: 8, marginBottom: 12 } },
 					el('legend', null, label),
-					Object.entries(f.fields || {}).map(([k, inner]) => control(inner, (value || {})[k], (v) => onChange(inline.set(value || {}, k, v)), k))
+					Object.entries(f.fields || {}).map(([k, inner]) => control(inner, (value || {})[k], (v) => onChange(inline.set(value || {}, k, v)), k, (f.required || []).includes(k)))
 				);
 			case 'list': {
 				const items = Array.isArray(value) ? value : [];
@@ -68,7 +73,7 @@
 				);
 			}
 			default:
-				return el(TextControl, { key, label, type: f.kind === 'url' ? 'url' : 'text', value: value ?? '', onChange: (v) => onChange(v === '' ? undefined : v) });
+				return el(TextControl, { key, label, type: f.kind === 'url' ? 'url' : 'text', value: value ?? '', onChange: (v) => onChange(v === '' ? empty : v) });
 		}
 	}
 
@@ -117,7 +122,8 @@
 			// Edits that finish later (typing, a picked image) apply to the attributes as they are then.
 			const latest = useRef(attributes);
 			latest.current = attributes;
-			const update = (path, value) => setAttributes(inline.change(latest.current, path, value));
+			const update = (path, value) =>
+				setAttributes(inline.change(latest.current, path, value === '' || value === undefined ? (inline.cleared(fields, path) ?? value) : value));
 
 			// The preview's HTML is placed by hand, so React never re-renders over a prop being typed.
 			useLayoutEffect(() => {
@@ -128,7 +134,7 @@
 				// Annotated in an inert template first, so no marked URL is ever fetched.
 				const template = node.ownerDocument.createElement('template');
 				template.innerHTML = preview.html;
-				inline.annotate(template.content, fields);
+				inline.annotate(template.content, fields, latest.current);
 				node.replaceChildren(template.content);
 				for (const target of node.querySelectorAll('[data-sp-edit]')) {
 					target.setAttribute('tabindex', '0');
@@ -151,15 +157,27 @@
 				}
 				setEditing(path);
 				target.focus();
+				// Only typing changes the prop: focusing and leaving it stores nothing, so a preview
+				// that shows the text differently from the stored value can never overwrite it.
+				// Once typed, every change is stored, typing back to the start included.
+				const start = target.textContent;
+				let typedOnce = false;
 				const end = () => {
 					target.removeEventListener('blur', end);
 					target.removeEventListener('input', typed);
 					target.removeEventListener('keydown', key);
 					target.removeAttribute('contenteditable');
-					update(path, target.textContent);
+					if (typedOnce || target.textContent !== start) {
+						update(path, target.textContent);
+					}
 					setEditing(null);
 				};
-				const typed = () => update(path, target.textContent);
+				const typed = () => {
+					if (typedOnce || target.textContent !== start) {
+						typedOnce = true;
+						update(path, target.textContent);
+					}
+				};
 				const key = (event) => {
 					// One prop is one line of text: Enter and Escape finish the edit.
 					if (event.key === 'Enter' || event.key === 'Escape') {

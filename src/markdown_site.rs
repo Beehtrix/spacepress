@@ -58,9 +58,15 @@ impl Page {
 }
 
 /// Whether `project` is a zero-config Markdown site: no config, no `package.json`, no authored
-/// `sp/` files, and at least one Markdown file. `Ok(None)` when it is not one.
+/// `sp/` files, no code the loader would run anyway (an `emails/` template or Astro's
+/// `src/content.config.ts`), and at least one Markdown file. `Ok(None)` when it is not one, so a
+/// folder that holds code always builds as a project, never as plain Markdown.
 pub fn detect(fs: &dyn Fs, project: &Path) -> Result<Option<Site>, Diag> {
-    if fs.exists(&project.join(crate::layout::CONFIG)) || fs.exists(&project.join("package.json")) {
+    if fs.exists(&project.join(crate::layout::CONFIG))
+        || fs.exists(&project.join("package.json"))
+        || fs.exists(&project.join(crate::astro_content::CONFIG))
+        || holds_tsx(fs, &project.join(crate::loader::EMAILS_DIR))
+    {
         return Ok(None);
     }
     let sp = project.join(crate::layout::ROOT);
@@ -123,6 +129,40 @@ pub fn public_files(project: &Path) -> std::io::Result<Vec<(String, Vec<u8>)>> {
         .into_iter()
         .map(|(rel, real)| Ok((rel, std::fs::read(real)?)))
         .collect()
+}
+
+/// Whether `dir` holds a `.tsx` file at any depth, walked as the loader finds email templates: never
+/// through a symlink, so a link cycle can't loop and a file only a link reaches doesn't count.
+fn holds_tsx(fs: &dyn Fs, dir: &Path) -> bool {
+    if fs.is_symlink(dir) {
+        return false;
+    }
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        if !fs.is_dir(&dir) {
+            continue;
+        }
+        for path in fs.read_dir(&dir).unwrap_or_default() {
+            if fs.is_symlink(&path) {
+                continue;
+            }
+            if fs.is_dir(&path) {
+                stack.push(path);
+            } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsx")) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Whether `target` is inside `project` once symlinks are resolved on both: a link through a
+/// symlinked folder (`img/` pointing elsewhere) is not, so it never ships a file outside the project.
+fn within(fs: &dyn Fs, project: &Path, target: &Path) -> bool {
+    match (fs.canonicalize(project), fs.canonicalize(target)) {
+        (Ok(project), Ok(target)) => target.starts_with(project),
+        _ => false,
+    }
 }
 
 fn markdown_files(fs: &dyn Fs, project: &Path, dir: &Path, out: &mut Vec<(String, PathBuf)>) -> Result<(), Diag> {
@@ -337,7 +377,8 @@ fn rewrite_links(
             let shippable = crate::assets::kind(&target) == Some(crate::assets::Kind::File)
                 && crate::assets::root_public_path(&rel)
                 && !fs.is_symlink(&target)
-                && fs.is_file(&target);
+                && fs.is_file(&target)
+                && within(fs, project, &target);
             if !shippable {
                 continue;
             }
@@ -604,6 +645,16 @@ mod tests {
             &[("/p/a.md", ""), ("/p/package.json", "{}")],
             &[("/p/a.md", ""), ("/p/sp/app/page.tsx", "")],
             &[("/p/notes.txt", "")],
+            // Code the loader runs whether or not there is a config.
+            &[("/p/a.md", ""), ("/p/emails/welcome.tsx", "export default () => null;")],
+            &[
+                ("/p/a.md", ""),
+                ("/p/emails/team/invite.tsx", "export default () => null;"),
+            ],
+            &[
+                ("/p/a.md", ""),
+                ("/p/src/content.config.ts", "export const collections = {};"),
+            ],
         ] {
             assert!(detect(&memory(files), Path::new("/p")).unwrap().is_none(), "{files:?}");
         }

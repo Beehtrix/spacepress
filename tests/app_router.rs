@@ -5663,7 +5663,8 @@ fn docs_kind_serves_a_folder_tree_with_navigation() {
             "docskind/callout",
             "docskind/badge",
             "docskind/status",
-            "docskind/plans"
+            "docskind/plans",
+            "docskind/glyph"
         ])
     );
     assert_eq!(
@@ -5711,7 +5712,7 @@ fn docs_kind_serves_a_folder_tree_with_navigation() {
             "required": "<Callout> needs `type`",
             "number": "<Badge count> takes number",
             "unclosed": "<Callout> is never closed: put </Callout> on a line of its own",
-            "list item": "<Plans tiers> takes a list of an object with name, price",
+            "list item": "<Plans tiers> takes a list of an object with name, price (name, price required)",
             "not json": "tiers={[name]} isn't a value a block holds: use \"text\", {true}, {false}, a number, or a list or object as JSON",
         })
     );
@@ -5735,6 +5736,25 @@ fn docs_kind_serves_a_folder_tree_with_navigation() {
             "<section class=\"plans\"><h2>Pick</h2><ul><li class=\"tier\"><b>Pro</b> $9</li></ul><a class=\"cta\" href=\"/go\">Go</a></section>",
             0
         ]),
+        "{seen}"
+    );
+    // `} -->` in a value is escaped in the stored comment (one real `-->` for the opening tag, one for
+    // the closing), read back as written, and written to Markdown with the tag's own escaping.
+    assert_eq!(
+        seen["blocks closer"],
+        serde_json::json!([2, true, { "label": "a } --> b" }, "<Badge label=\"a } --&gt; b\" />\n"]),
+        "{seen}"
+    );
+    // A block stored without a now-required field renders, and the registered schema has no `required`.
+    assert_eq!(seen["blocks legacy render"], serde_json::json!([true, false]), "{seen}");
+    assert_eq!(
+        seen["blocks legacy back"], "<Plans heading=\"Old\" tiers={[{\"name\":\"Pro\",\"price\":0}]} />\n",
+        "{seen}"
+    );
+    // `ICONS[name]` can't read a marked `name`: the preview renders the component unmarked.
+    assert_eq!(
+        seen["blocks key preview"],
+        serde_json::json!([200, "<span class=\"glyph\">★</span>"]),
         "{seen}"
     );
     assert!(seen["blocks fenced"].as_str().unwrap().starts_with("<!-- wp:code"));

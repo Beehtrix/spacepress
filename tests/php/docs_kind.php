@@ -477,6 +477,28 @@ $out['blocks preview'] = array(
 	preg_replace( '/[\x{200B}-\x{200D}\x{2060}-\x{2064}]/u', '', $marked ),
 	preg_match( '/[\x{2060}-\x{2064}]/u', (string) ( $plain->get_data()['rendered'] ?? '' ) ),
 );
+// A value holding `} -->` can't end the block comment: the attributes are serialized as core does.
+$closer                 = \SpacePress\Sync\Markdown::toBlocks( "<Badge label=\"a } --> b\" />\n" );
+$out['blocks closer']   = array( substr_count( $closer, '-->' ), str_contains( $closer, 'a } \\u002d\\u002d\\u003e b' ), parse_blocks( $closer )[0]['attrs'], \SpacePress\Sync\Markdown::fromBlocks( $closer ) );
+// A component that uses a prop as a key still previews: the marked render throws, the unmarked one runs.
+wp_set_current_user( 1 );
+$glyph = rest_do_request(
+	( static function (): \WP_REST_Request {
+		$request = new \WP_REST_Request( 'POST', '/wp/v2/block-renderer/docskind/glyph' );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'spEdit', '1' );
+		$request->set_param( 'attributes', array( 'name' => 'star' ) );
+		return $request;
+	} )()
+);
+wp_set_current_user( 0 );
+$out['blocks key preview'] = array( $glyph->get_status(), (string) ( $glyph->get_data()['rendered'] ?? '' ) );
+// A block stored before an object field became required still renders (core validates the registered
+// attributes on render, so they carry no `required`); a Markdown tag must still give every field.
+$legacy                     = parse_blocks( '<!-- wp:docskind/plans {"heading":"Old","tiers":[{"name":"Pro"}]} /-->' )[0];
+// …and writes back to Markdown with the missing field's empty value, a tag a file can hold.
+$out['blocks legacy back'] = \SpacePress\Sync\Markdown::fromBlocks( '<!-- wp:docskind/plans {"heading":"Old","tiers":[{"name":"Pro"}]} /-->' );
+$out['blocks legacy render'] = array( str_contains( (string) preg_replace( '/[\x{200B}-\x{200D}\x{2060}-\x{2064}]/u', '', render_block( $legacy ) ), '<b>Pro</b>' ), isset( \WP_Block_Type_Registry::get_instance()->get_registered( 'docskind/plans' )->attributes['tiers']['items']['required'] ) );
 // What a Markdown file can't say about a block is refused with the reason, never stored half.
 foreach ( array(
 	'unknown tag'  => "<Tabs>\nx\n</Tabs>\n",

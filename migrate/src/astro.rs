@@ -263,12 +263,12 @@ fn middleware_free_config(text: &str) -> bool {
         let ObjectPropertyKind::ObjectProperty(prop) = prop else {
             return false;
         };
-        if prop.computed {
+        if prop.key.is_computed() {
             return false;
         }
         let key = match &prop.key {
             PropertyKey::StaticIdentifier(id) => Some(id.name.as_str()),
-            PropertyKey::StringLiteral(lit) => lit.value.as_str(),
+            PropertyKey::StaticStringLiteral(lit) | PropertyKey::StringLiteral(lit) => lit.value.as_str(),
             _ => None,
         };
         match key {
