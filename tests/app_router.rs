@@ -5659,7 +5659,12 @@ fn docs_kind_serves_a_folder_tree_with_navigation() {
     // tags are stored as the app's blocks, their Markdown as inner blocks.
     assert_eq!(
         seen["blocks registered"],
-        serde_json::json!(["docskind/callout", "docskind/badge", "docskind/status"])
+        serde_json::json!([
+            "docskind/callout",
+            "docskind/badge",
+            "docskind/status",
+            "docskind/plans"
+        ])
     );
     assert_eq!(
         seen["blocks stored"],
@@ -5706,7 +5711,31 @@ fn docs_kind_serves_a_folder_tree_with_navigation() {
             "required": "<Callout> needs `type`",
             "number": "<Badge count> takes number",
             "unclosed": "<Callout> is never closed: put </Callout> on a line of its own",
+            "list item": "<Plans tiers> takes a list of an object with name, price",
+            "not json": "tiers={[name]} isn't a value a block holds: use \"text\", {true}, {false}, a number, or a list or object as JSON",
         })
+    );
+    // A list prop round-trips through a tag's JSON, and the component reads it as an array.
+    assert_eq!(
+        seen["blocks list"],
+        serde_json::json!([
+            { "heading": "Pick one", "tiers": [{ "name": "Free {beta}", "price": 0 }, { "name": "Pro", "price": 9 }] },
+            "<section class=\"plans\"><h2>Pick one</h2><ul><li class=\"tier\"><b>Free {beta}</b> $0</li><li class=\"tier\"><b>Pro</b> $9</li></ul></section>",
+            "<Plans heading=\"Pick one\" tiers={[{\"name\":\"Free {beta}\",\"price\":0},{\"name\":\"Pro\",\"price\":9}]} />\n"
+        ])
+    );
+    // The editor's preview marks heading, ctaLabel, ctaHref and the tier's name, and is otherwise
+    // the component's HTML; a preview not asking for marks has none.
+    assert_eq!(
+        seen["blocks preview"],
+        serde_json::json!([
+            200,
+            4,
+            true,
+            "<section class=\"plans\"><h2>Pick</h2><ul><li class=\"tier\"><b>Pro</b> $9</li></ul><a class=\"cta\" href=\"/go\">Go</a></section>",
+            0
+        ]),
+        "{seen}"
     );
     assert!(seen["blocks fenced"].as_str().unwrap().starts_with("<!-- wp:code"));
     // [callouts opened, callouts closed, a </Callout> kept as code]
@@ -5886,15 +5915,20 @@ fn a_root_catch_all_leaves_reserved_paths_alone() {
     }
 }
 
-/// A component listed as a block must have props a Markdown tag can write, and the list must name
+/// A component listed as a block must have props a block can hold (text, choices, numbers, booleans,
+/// and lists and objects of those), and the list must name
 /// the file's own components; each refusal is at the component file.
 #[test]
 fn content_blocks_refuse_props_a_tag_cannot_write() {
     let dir = std::env::temp_dir().join(format!("spacepress-blocks-reject-{}", std::process::id()));
     for (component, message) in [
         (
-            "export const blocks = [\"Card\"];\nexport function Card({ links }: { links: string[] }) { return <div>{links.length}</div>; }\n",
-            "<Card>'s prop `links` is string[], which a Markdown tag can't write",
+            "export const blocks = [\"Card\"];\nexport function Card({ onPick }: { onPick: () => void }) { return <div />; }\n",
+            "<Card>'s prop `onPick` is a function, which a block can't hold",
+        ),
+        (
+            "export const blocks = [\"Card\"];\nexport function Card({ items }: { items: { at: Date }[] }) { return <div>{items.length}</div>; }\n",
+            "<Card>'s prop `items[].at` is Date, which a block can't hold",
         ),
         (
             "export const blocks = [\"Missing\"];\nexport function Card() { return <div />; }\n",
@@ -5922,10 +5956,10 @@ fn content_blocks_refuse_props_a_tag_cannot_write() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Components in Markdown in the block editor, in Chromium: a component without `children` is
-/// registered by core's `autoRegister` support (a server-rendered preview, a sidebar field per
-/// prop), one with `children` by the runtime's script (inner blocks edited in place, props in the
-/// sidebar); both save as the app's blocks and render through their components
+/// Components in Markdown in the block editor, in Chromium: the runtime's script registers every
+/// component block and edits it on its server-rendered preview (text typed in place, a list item's
+/// controls, a link's URL popover, every prop in the sidebar too), with a `children` component's
+/// inner blocks where it places them; all save as the app's blocks and render through their components
 /// (tests/differential/client/editor-blocks.mjs).
 #[test]
 fn component_blocks_edit_in_the_block_editor() {
@@ -5967,25 +6001,64 @@ fn component_blocks_edit_in_the_block_editor() {
     );
     let seen: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(seen["errors"], serde_json::json!([]), "{seen}");
-    // Core marks the Badge's props for its own fields; the Callout's are the runtime's.
+    // Every component block is the runtime's, its attributes the component's props.
     assert_eq!(
         seen["types"],
-        serde_json::json!({ "docskind/badge": ["count", "label"], "docskind/callout": [] }),
+        serde_json::json!({
+            "docskind/badge": ["count", "label"],
+            "docskind/callout": ["title", "type"],
+            "docskind/plans": ["ctaHref", "ctaLabel", "heading", "image", "tiers"]
+        }),
         "{seen}"
     );
-    assert_eq!(seen["badgePreview"], "<span class=\"badge\">New<b> 3</b></span>");
+    // The preview is the component's HTML, its text props marked where they show.
+    assert_eq!(
+        seen["badgePreview"],
+        "<span class=\"badge\"><span data-sp-edit=\"label\">New</span><b> 3</b></span>"
+    );
     assert_eq!(seen["badgeFields"], serde_json::json!([1, 1]), "{seen}");
-    assert_eq!(seen["badgeEdited"], "<span class=\"badge\">Fresh<b> 3</b></span>");
+    assert_eq!(seen["badgeTyped"], "Fresh", "{seen}");
+    assert_eq!(
+        seen["badgeEdited"],
+        "<span class=\"badge\"><span data-sp-edit=\"label\">Fresh</span><b> 4</b></span>"
+    );
     assert_eq!(seen["calloutInner"], "Mind the gap.");
     assert_eq!(seen["calloutFields"], serde_json::json!([1, 1]), "{seen}");
+    assert_eq!(seen["calloutPlaced"], 1, "{seen}");
     // A block that renders nothing still has a box to select; an optional choice starts unset, and
-    // can be set and unset again; a cleared text field is empty.
+    // can be set and unset again; a cleared text field unsets its prop.
     assert_eq!(seen["statusEmpty"], "<Status />");
-    assert_eq!(seen["statusKind"], serde_json::json!(["", "live", ""]));
-    assert_eq!(seen["statusCleared"], "");
+    assert_eq!(seen["statusKind"], serde_json::json!(["", "live", null]));
+    assert_eq!(seen["statusCleared"], serde_json::Value::Null);
+    // Plans: each tier is an item of the list, its name typed in place; the tier moved up; the link's
+    // label and URL are one link.
+    assert_eq!(
+        seen["plansMarked"],
+        serde_json::json!([
+            ["h2", "heading"],
+            ["ul", "tiers"],
+            ["li", "tiers.0"],
+            ["b", "tiers.0.name"],
+            ["li", "tiers.1"],
+            ["b", "tiers.1.name"],
+            ["a", "ctaLabel", "ctaLabel|ctaHref"]
+        ]),
+        "{seen}"
+    );
+    assert_eq!(
+        seen["plansAttributes"],
+        serde_json::json!({
+            "heading": "Pick",
+            "ctaLabel": "Start",
+            "ctaHref": "/signup",
+            "tiers": [{ "name": "Team", "price": 9 }, { "name": "Free", "price": 0 }]
+        }),
+        "{seen}"
+    );
+    assert_eq!(seen["plansShown"], serde_json::json!(["Team $9", "Free $0"]), "{seen}");
     let saved = seen["saved"].as_str().unwrap();
     assert!(
-        saved.contains("<!-- wp:docskind/badge {\"label\":\"Fresh\",\"count\":3} /-->")
+        saved.contains("<!-- wp:docskind/badge {\"label\":\"Fresh\",\"count\":4} /-->")
             && saved.contains("<!-- wp:docskind/callout {\"type\":\"warning\"} -->")
             && saved.contains("<p>Mind the gap.</p>"),
         "{saved}"
@@ -5993,8 +6066,9 @@ fn component_blocks_edit_in_the_block_editor() {
     assert_eq!(
         seen["rendered"],
         serde_json::json!([
-            "<span class=\"badge\">Fresh<b> 3</b></span>",
-            "<aside class=\"callout callout-warning\" role=\"note\"><div class=\"callout-body\"> <p class=\"wp-block-paragraph\">Mind the gap.</p> </div></aside>"
+            "<span class=\"badge\">Fresh<b> 4</b></span>",
+            "<aside class=\"callout callout-warning\" role=\"note\"><div class=\"callout-body\"> <p class=\"wp-block-paragraph\">Mind the gap.</p> </div></aside>",
+            "<section class=\"plans\"><h2>Pick</h2><ul><li class=\"tier\"><b>Team</b> $9</li><li class=\"tier\"><b>Free</b> $0</li></ul><a class=\"cta\" href=\"/signup\">Start</a></section>"
         ]),
         "{seen}"
     );

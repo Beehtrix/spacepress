@@ -1,0 +1,9 @@
+{
+  "name": "spacepress-content-blocks-tests",
+  "private": true,
+  "description": "Unit tests of the block editor's inline editing (runtime/SpacePress/Content/client/inline.js), on happy-dom",
+  "type": "module",
+  "devDependencies": {
+    "happy-dom": "21.0.4"
+  }
+}

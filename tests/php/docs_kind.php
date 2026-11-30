@@ -430,6 +430,53 @@ $changed                   = str_replace( '{"type":"warning","title":"Before you
 $out['blocks edited back'] = \SpacePress\Sync\Markdown::fromBlocks( $changed );
 // The editor stores a cleared text field or choice as "": written back, the prop isn't there.
 $out['blocks cleared back'] = \SpacePress\Sync\Markdown::fromBlocks( '<!-- wp:docskind/status {"label":"","kind":""} /-->' . "\n\n" . '<!-- wp:docskind/badge {"label":"x","count":3} /-->' );
+// A list of objects is a JSON expression in the tag, stored as the block's attribute, rendered by
+// the component as a JavaScript array, and written back the same way.
+$plans                 = "<Plans heading=\"Pick one\" tiers={[{\"name\":\"Free {beta}\",\"price\":0},{\"name\":\"Pro\",\"price\":9}]} />\n";
+$plans_stored          = \SpacePress\Sync\Markdown::toBlocks( $plans );
+$out['blocks list']    = array( parse_blocks( $plans_stored )[0]['attrs'], render_block( parse_blocks( $plans_stored )[0] ), \SpacePress\Sync\Markdown::fromBlocks( $plans_stored ) );
+// The editor's preview marks each text and link prop with its path (Blocks::mark, read by
+// client/inline.js), only for an editor asking for it; the route's HTML never has them.
+wp_set_current_user( 1 );
+$preview = rest_do_request(
+	( static function (): \WP_REST_Request {
+		$request = new \WP_REST_Request( 'POST', '/wp/v2/block-renderer/docskind/plans' );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'spEdit', '1' );
+		$request->set_param(
+			'attributes',
+			array(
+				'heading' => 'Pick',
+				'ctaLabel' => 'Go',
+				'ctaHref' => '/go',
+				'tiers'   => array(
+					array(
+						'name'  => 'Pro',
+						'price' => 9,
+					),
+				),
+			)
+		);
+		return $request;
+	} )()
+);
+$plain   = rest_do_request(
+	( static function (): \WP_REST_Request {
+		$request = new \WP_REST_Request( 'POST', '/wp/v2/block-renderer/docskind/plans' );
+		$request->set_param( 'context', 'edit' );
+		$request->set_param( 'attributes', array( 'heading' => 'Pick', 'tiers' => array() ) );
+		return $request;
+	} )()
+);
+wp_set_current_user( 0 );
+$marked                = (string) ( $preview->get_data()['rendered'] ?? '' );
+$out['blocks preview'] = array(
+	$preview->get_status(),
+	substr_count( $marked, "\u{2063}" ),
+	str_contains( $marked, 'href="/go' . "\u{2063}" ),
+	preg_replace( '/[\x{200B}-\x{200D}\x{2060}-\x{2064}]/u', '', $marked ),
+	preg_match( '/[\x{2060}-\x{2064}]/u', (string) ( $plain->get_data()['rendered'] ?? '' ) ),
+);
 // What a Markdown file can't say about a block is refused with the reason, never stored half.
 foreach ( array(
 	'unknown tag'  => "<Tabs>\nx\n</Tabs>\n",
@@ -438,6 +485,8 @@ foreach ( array(
 	'required'     => "<Callout>\nx\n</Callout>\n",
 	'number'       => "<Badge label=\"x\" count=\"three\" />\n",
 	'unclosed'     => "<Callout type=\"note\">\nx\n",
+	'list item'    => "<Plans heading=\"x\" tiers={[{\"name\":\"Pro\",\"price\":\"9\"}]} />\n",
+	'not json'     => "<Plans heading=\"x\" tiers={[name]} />\n",
 ) as $case => $markdown ) {
 	try {
 		\SpacePress\Sync\Markdown::toBlocks( $markdown );

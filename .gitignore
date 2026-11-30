@@ -26,6 +26,7 @@ runtime/identity/apps/node_modules/
 /tests/wp/.wp-content-spacefast/
 /tests/host-types/node_modules/
 /tests/differential/client/node_modules/
+/tests/content-blocks/node_modules/
 **/sp/dist/
 /tests/wp/hooks/node_modules/
 

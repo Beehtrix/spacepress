@@ -262,6 +262,66 @@ export function CopyButtons({ label }: { label: string }) {
 }
 ```
 
+## Components as blocks
+
+A file in `sp/components/` can list components that content may use as blocks:
+
+```tsx
+// sp/components/pricing.tsx
+export const blocks = ["Pricing"];
+
+export function Pricing({ heading, tiers, ctaLabel, ctaHref }: {
+  heading: string;
+  tiers: { name: string; price: number; features?: string[] }[];
+  ctaLabel?: string;
+  ctaHref?: string;
+}) {
+  return (
+    <section className="pricing">
+      <h2>{heading}</h2>
+      <ul>
+        {tiers.map((tier) => (
+          <li className="tier">
+            <h3>{tier.name}</h3>
+            <p>${tier.price}/mo</p>
+          </li>
+        ))}
+      </ul>
+      {ctaHref && <a href={ctaHref}>{ctaLabel}</a>}
+    </section>
+  );
+}
+```
+
+A block's props are its attributes. A prop can be text, a union of text
+literals, a number, a boolean, or a list or object of those. A function, a
+`ReactNode` other than `children`, or a `Date` is a build error. If the
+component takes `children`, the block holds inner blocks wherever the
+component places them.
+
+In the block editor, you edit the block on its own preview. The preview is the
+component as the site renders it, and it needs no editor code:
+
+| Click | Edits |
+|---|---|
+| Text the component shows from a prop | the prop, typed in place in its own styles |
+| An image whose `src` is a prop | the prop, picked from the Media Library; an empty `imageAlt` or `alt` beside it gets the picture's alt text |
+| A link whose `href` is a prop | its label in place, and its URL in a popover |
+| An item of a list prop | the item's fields in place, with move up, move down, duplicate, add and remove |
+
+Choices and booleans are in the block toolbar. Every prop, nested ones too, is
+also a field in the sidebar. That is where you edit a prop the preview doesn't
+show as text, such as a price the component formats. A text prop named like a
+picture (`image`, `logoUrl`, `photo.url`) gets a Media Library field, and one
+named like a link (`href`, `ctaUrl`) gets a URL field. Only the editor's preview
+carries the edit markers, so the page a visitor sees has none.
+
+A Markdown page writes a list or object prop as JSON:
+
+```md
+<Pricing heading="Plans" tiers={[{"name":"Free","price":0},{"name":"Pro","price":9}]} />
+```
+
 ## Components from npm packages
 
 An installed package can ship `.tsx` components, both server components and
