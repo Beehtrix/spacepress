@@ -13,7 +13,10 @@
  * window that frames this page. When the first route renders the admin tells
  * the parent `{ type: 'spacepress:ready', route }`, and `{ type:
  * 'spacepress:route', route }` after each navigation, both sent to `*` with no
- * data beyond the router path (`/wp-admin/new/users/list/all`).
+ * data beyond the router path (`/wp-admin/new/users/list/all`). It also sends
+ * `{ type: 'spacepress:title', title }` when the screen title changes and
+ * `{ type: 'spacepress:dirty', dirty }` when unsaved changes appear or clear,
+ * so the host can label its frame and warn before navigating away.
  */
 import {
 	HOST_THEME_PRESETS,
@@ -98,6 +101,20 @@ export function announceRoute( route: string ): void {
 		route,
 	} );
 	announced = true;
+}
+
+/** Tells the framing host the current screen title. */
+export function announceTitle( title: string ): void {
+	if ( embedded ) {
+		tellParent( { type: 'spacepress:title', title } );
+	}
+}
+
+/** Tells the framing host whether the screen has unsaved changes. */
+export function announceDirty( dirty: boolean ): void {
+	if ( embedded ) {
+		tellParent( { type: 'spacepress:dirty', dirty } );
+	}
 }
 
 /**

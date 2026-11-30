@@ -54,7 +54,7 @@ import { store as rootStore } from '../../store';
 import UnsavedChangesWarning from '../unsaved-changes-warning';
 import { findClosestMenuItem } from '../sidebar/path-matching';
 import NavigationProgressBar from '../navigation-progress-bar';
-import { announceRoute, isEmbedded } from '../../embed';
+import { announceRoute, announceTitle, isEmbedded } from '../../embed';
 const AIAgent = lazy(() => import('@spacepress-admin/ai-agent'));
 const Canvas = lazy( () => import('../canvas') );
 import UnsavedChangesModal from '../unsaved-changes-modal';
@@ -142,6 +142,12 @@ function useDocumentTitleManager( currentRouteId: string ) {
 			document.title = fullTitle;
 		}
 	}, [ fullTitle ] );
+
+	useEffect( () => {
+		if ( leafTitle ) {
+			announceTitle( leafTitle );
+		}
+	}, [ leafTitle ] );
 
 	useEffect( () => {
 		if ( ! hasNavigatedRef.current ) {

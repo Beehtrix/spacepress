@@ -89,4 +89,30 @@ describe( 'embed mode', () => {
 			}
 		}
 	} );
+	it( 'reports title and unsaved changes to the parent only when embedded', () => {
+		const posted: unknown[] = [];
+		const parent = { postMessage: ( message: unknown ) => posted.push( message ) };
+		const original = Object.getOwnPropertyDescriptor( window, 'parent' );
+		Object.defineProperty( window, 'parent', { configurable: true, value: parent } );
+		try {
+			const off = load();
+			off.configureEmbed( { embed: false } );
+			off.announceTitle( 'Posts' );
+			off.announceDirty( true );
+			expect( posted ).toEqual( [] );
+
+			const on = load();
+			on.configureEmbed( { embed: true } );
+			on.announceTitle( 'Posts' );
+			on.announceDirty( true );
+			on.announceDirty( false );
+			expect( posted ).toEqual( [
+				{ type: 'spacepress:title', title: 'Posts' },
+				{ type: 'spacepress:dirty', dirty: true },
+				{ type: 'spacepress:dirty', dirty: false },
+			] );
+		} finally {
+			if ( original ) Object.defineProperty( window, 'parent', original );
+		}
+	} );
 } );

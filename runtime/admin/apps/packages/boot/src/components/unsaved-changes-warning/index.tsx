@@ -2,6 +2,7 @@ import { useEffect } from '@wordpress/element';
 import { useSelect } from '@wordpress/data';
 import { store as coreStore } from '@wordpress/core-data';
 import { useEntityValidity } from '@spacepress-admin/admin-toolkit';
+import { announceDirty } from '../../embed';
 
 /**
  * Warns the user if there are unsaved changes before leaving the editor.
@@ -19,9 +20,15 @@ export default function UnsavedChangesWarning() {
 		return dirtyEntityRecords.length > 0;
 	}, []);
 
+	const isDirty = hasUnsavedChanges || documentDirty || !valid;
+
+	useEffect(() => {
+		announceDirty(isDirty);
+	}, [isDirty]);
+
 	useEffect(() => {
 		// Performance optimization: only attach listener when there are unsaved changes
-		if (!hasUnsavedChanges && !documentDirty && valid) {
+		if (!isDirty) {
 			return;
 		}
 
