@@ -13,11 +13,7 @@ export default function ChangelogPage() {
         <div className="sp-container-narrow">
           <h1>Changelog</h1>
           <p>
-            Release notes for SpacePress. Follow development on{" "}
-            <a href="https://github.com/spacefast/spacepress/releases" target="_blank" rel="noopener noreferrer">
-              GitHub Releases ↗
-            </a>{" "}
-            or join{" "}
+            Release notes for SpacePress. Join the conversation on{" "}
             <a href="https://github.com/spacefast/spacepress/discussions" target="_blank" rel="noopener noreferrer">
               GitHub Discussions ↗
             </a>.
@@ -56,9 +52,6 @@ export default function ChangelogPage() {
           <div className="sp-release-links">
             <Link href="/quick-start">Start the Quick Start →</Link>
             <Link href="/handbook">Read the Handbook →</Link>
-            <a href="https://github.com/spacefast/spacepress/releases" target="_blank" rel="noopener noreferrer">
-              GitHub Releases ↗
-            </a>
           </div>
         </article>
       </div>

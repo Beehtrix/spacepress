@@ -127,7 +127,6 @@ export default function RootLayout({ children }: LayoutProps) {
                 <li><Link href="/changelog">Changelog</Link></li>
                 <li><a href="https://github.com/spacefast/spacepress" target="_blank" rel="noopener noreferrer">GitHub Repository</a></li>
                 <li><a href="https://github.com/spacefast/spacepress/discussions" target="_blank" rel="noopener noreferrer">GitHub Discussions</a></li>
-                <li><a href="https://github.com/spacefast/spacepress/releases" target="_blank" rel="noopener noreferrer">Releases</a></li>
                 <li><a href="https://github.com/spacefast/spacepress/issues" target="_blank" rel="noopener noreferrer">Issues &amp; Roadmap</a></li>
               </ul>
             </div>
