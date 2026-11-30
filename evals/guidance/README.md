@@ -6,7 +6,7 @@ Because `spacepress check --json` compiles a full project in under 50 ms with ze
 
 ## Layout
 
-- `cases.json` — canonical scenarios covering collections, SQL tables, `.was()` safe renames, row/field `.access()`, server actions, Action Scheduler jobs, headful TSX pages + `"use client"` islands, WooCommerce storefronts, Markdown sync, and `capital_P_dangit` lint.
+- `cases.json` — canonical scenarios covering collections, SQL tables, renaming fields while keeping stored data, row/field `.access()`, server actions, Action Scheduler jobs, headful TSX pages + `"use client"` islands, WooCommerce storefronts, Markdown sync, and `capital_P_dangit` lint.
 - `run.mjs` — writes each case's reference or candidate files to a temporary project and runs `spacepress check --json`.
 
 ## Running locally

@@ -39,6 +39,9 @@ for (const c of cases) {
       continue;
     }
     const okMatch = Boolean(report.ok) === Boolean(c.expectOk);
+    const errorMatch = !c.expectErrorCode || (report.diagnostics || []).some(
+      (d) => d.severity === "error" && d.code === c.expectErrorCode,
+    );
     const warnings = [
       ...(report.warnings || []),
       ...(report.diagnostics || []).filter((d) => d.severity === "warning"),
@@ -47,11 +50,11 @@ for (const c of cases) {
       ? warnings.some((w) => w.code === c.expectWarningCode || w.rule === c.expectWarningCode)
       : true;
 
-    if (okMatch && warnMatch) {
+    if (okMatch && warnMatch && errorMatch) {
       passed += 1;
       console.log(`PASS ${c.id}`);
     } else {
-      console.error(`FAIL ${c.id}: expected ok=${c.expectOk}${c.expectWarningCode ? ` warning=${c.expectWarningCode}` : ""}, got ok=${report.ok}`, report.diagnostics);
+      console.error(`FAIL ${c.id}: expected ok=${c.expectOk}${c.expectErrorCode ? ` error=${c.expectErrorCode}` : ""}${c.expectWarningCode ? ` warning=${c.expectWarningCode}` : ""}, got ok=${report.ok}`, report.diagnostics);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
