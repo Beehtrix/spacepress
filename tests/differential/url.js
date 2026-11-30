@@ -38,7 +38,8 @@ export function searchParams() {
   for (const [n] of mutating) { live.push(n); if (n === "a") { mutating.delete("b"); mutating.append("c", "3"); } }
   const tilde = new URL("http://h/a~b?c~d#e~f");
   tilde.searchParams.append("x", "~");
-  return [p.get("a"), p.get("missing"), p.getAll("a"), p.has("c"), p.has("a", "z"), p.size, seen, before, p.toString(), [...p.keys()], [...fromPairs], fromPairs.toString(), fromRecord.toString(), url.href, url.search, String(url), JSON.stringify({ url }), relative.href, URL.canParse("nope"), URL.canParse("/x", "http://h"), String(encoded), new URLSearchParams("x=%zz").get("x"), String(new URLSearchParams(encoded)), tilde.href, live];
+  return [p.get("a"), p.get("missing"), p.getAll("a"), p.has("c"), p.has("a", "z"), p.size, seen, before, p.toString(), [...p.keys()], [...fromPairs], fromPairs.toString(), fromRecord.toString(), url.href, url.search, String(url), JSON.stringify({ url }), relative.href, URL.canParse("nope"), URL.canParse("/x", "http://h"),
+    URL.canParse("https://aהb.test/q"), URL.canParse("https://a%D7%94b.test/q"), String(encoded), new URLSearchParams("x=%zz").get("x"), String(new URLSearchParams(encoded)), tilde.href, live];
 }
 
 export function invalid() {

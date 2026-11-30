@@ -259,7 +259,7 @@ final class Schema {
 	/**
 	 * Intrinsic dimensions and format for imported image assets, by filename under `sp/app/assets/`.
 	 *
-	 * @return array<string, array{width: int, height: int, format: string}>
+	 * @return array<string, array{width: int, height: int, format: string, variants?: array<int, string>}>
 	 */
 	public function assetsMeta(): array { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Preserve the existing PHP method name.
 		return $this->raw['assetsMeta'] ?? array();

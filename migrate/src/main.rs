@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 mod astro;
+mod astro_dist;
 mod config;
 mod project;
 mod wordpress;
@@ -8,7 +9,7 @@ mod zero;
 
 const USAGE: &str = "usage: spacepress-migrate --from <zero|astro|emdash|payload|sanity> <operation> [options]
   zero: app, config, wordpress
-  astro: app
+  astro: app, dist
   emdash, payload, sanity: config";
 
 fn main() -> ExitCode {
@@ -24,6 +25,7 @@ fn main() -> ExitCode {
         }
         [flag, source, operation, rest @ ..] if flag == "--from" => match (source.as_str(), operation.as_str()) {
             ("astro", "app") => astro::cli(rest),
+            ("astro", "dist") => astro_dist::cli(rest),
             ("zero", "app") => zero::cli(rest),
             ("zero", "wordpress") => wordpress::cli(rest),
             (_, "config") if config::Source::parse(source).is_some() => config::cli(source, rest),

@@ -19,16 +19,27 @@ require __DIR__ . '/harness.php';
 // $inbox/status (200 unless told otherwise).
 $inbox = sys_get_temp_dir() . '/spacepress-webhooks-inbox-' . bin2hex( random_bytes( 4 ) );
 @mkdir( $inbox );
-// This process binds the listening socket and hands it to the receiver as its stdin, so the port is
-// never free between choosing and listening (no other process can take it) and there is no readiness
-// poll. Other clients can still connect: the receiver records only complete POST requests, answers
-// anything else 400, and gives up on a connection that stalls or closes early (5 s read timeout).
+// The bearer receiver uses TLS and a certificate trusted only by this WordPress test.
+$cert = "$inbox/receiver.crt";
+$key  = "$inbox/receiver.key";
+$tls = proc_open(
+	array( 'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+		'-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', $key, '-out', $cert ),
+	array( 2 => array( 'file', '/dev/null', 'w' ) ), $pipes
+);
+if ( ! is_resource( $tls ) || 0 !== proc_close( $tls ) ) {
+	throw new RuntimeException( 'Could not create the local webhook receiver certificate.' );
+}
+// The receiver reports its kernel-assigned port after binding the TLS socket.
 file_put_contents(
 	"$inbox/serve.php",
 	<<<'PHP'
 <?php
 [, $dir] = $argv;
-$server = STDIN;
+$context = stream_context_create(['ssl' => ['local_cert' => "$dir/receiver.crt", 'local_pk' => "$dir/receiver.key"]]);
+$server = stream_socket_server('tls://127.0.0.1:0', $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN, $context);
+if (!$server) exit(1);
+fwrite(STDOUT, stream_socket_get_name($server, false) . "\n");
 while ($conn = stream_socket_accept($server, -1)) {
     stream_set_timeout($conn, 5);
     $head = '';
@@ -64,17 +75,17 @@ while ($conn = stream_socket_accept($server, -1)) {
 }
 PHP
 );
-$listener = stream_socket_server( 'tcp://127.0.0.1:0' );
-$port     = (int) substr( strrchr( stream_socket_get_name( $listener, false ), ':' ), 1 );
-$server   = proc_open(
+$server = proc_open(
 	array( PHP_BINARY, "$inbox/serve.php", $inbox ),
-	array(
-		0 => $listener,
-		2 => array( 'file', '/dev/null', 'w' ),
-	),
+	array( 1 => array( 'pipe', 'w' ), 2 => array( 'file', '/dev/null', 'w' ) ),
 	$pipes
 );
-fclose( $listener ); // the receiver holds the socket now
+$address = fgets( $pipes[1] );
+fclose( $pipes[1] );
+if ( ! $address ) {
+	throw new RuntimeException( 'The webhook receiver did not start.' );
+}
+$port = (int) substr( strrchr( trim( $address ), ':' ), 1 );
 register_shutdown_function(
 	static function () use ( $server, $inbox ): void {
 		proc_terminate( $server );
@@ -84,15 +95,18 @@ register_shutdown_function(
 $received = static fn (): array => is_file( "$inbox/log" ) ? array_map( static fn ( $l ) => json_decode( $l, true ), file( "$inbox/log", FILE_IGNORE_NEW_LINES ) ) : array();
 
 // The app's configuration comes from constants on WordPress (wp-config.php); Env::get reads them too.
-define( 'SP_HOOK_URL', "http://127.0.0.1:$port/" );
+$receiver_url = "https://127.0.0.1:$port/";
+putenv( 'SP_HOOK_URL=' . $receiver_url );
 define( 'SP_HOOK_SECRET', 'whsec_test' );
+putenv( 'SP_HOOK_RECEIVER_TOKEN=fixture.first' );
 putenv( 'SP_INBOUND_SECRET=inbound_test' );
 $schema             = require dirname( __DIR__ ) . '/fixtures/blog/schema.php';
 $schema['webhooks'] = array(
 	array(
-		'url'    => array( 'env' => 'SP_HOOK_URL' ),
-		'secret' => array( 'env' => 'SP_HOOK_SECRET' ),
-		'events' => array( 'comments.created', 'comments.updated', 'pings.created' ),
+		'url'         => array( 'env' => 'SP_HOOK_URL' ),
+		'secret'      => array( 'env' => 'SP_HOOK_SECRET' ),
+		'bearerToken' => array( 'env' => 'SP_HOOK_RECEIVER_TOKEN' ),
+		'events'      => array( 'comments.created', 'comments.updated', 'pings.created' ),
 	),
 );
 // A synced collection the seed writes, whose afterCreate hook sends mail.
@@ -184,6 +198,16 @@ $wp      = wpSite(
 		'users'     => array( 'ann' => 'admin' ),
 	)
 );
+add_filter(
+	'http_request_args',
+	static function ( array $args, string $url ) use ( $receiver_url, $cert ): array {
+		if ( $url === $receiver_url ) {
+			$args['sslcertificates'] = $cert;
+		}
+		return $args;
+	},
+	10, 2
+);
 $app     = $wp->app();
 $db      = $app->db;
 $jobs    = static fn () => $wp->sql( 'SELECT * FROM {prefix}sp__jobs ORDER BY `createdAt`, `id`' );
@@ -238,6 +262,7 @@ check(
 	$event
 );
 check( 'SpacePress-Event-Id and SpacePress-Event headers', ( $hit['headers']['spacepress-event-id'] ?? null ) === $job['id'] && ( $hit['headers']['spacepress-event'] ?? null ) === 'comments.created', $hit['headers'] ?? null );
+eq( 'the receiver gets the configured bearer token', $hit['headers']['authorization'] ?? null, 'Bearer fixture.first' );
 $t = 1769904000; // 2026-02-01T00:00:00Z
 eq(
 	'SpacePress-Signature is t=<unix>,v1=hmac_sha256(secret, "<t>.<body>")',
@@ -257,15 +282,28 @@ check(
 );
 unlink( "$inbox/status" );
 putenv( 'SP_NOW=2026-02-01T00:01:00.000Z' );
+putenv( 'SP_HOOK_RECEIVER_TOKEN=fixture.rotated' );
 eq( 'the retry delivers', Runner::run( $update['id'] )['state'] ?? null, 'done' );
 $retried = array_values( array_filter( $received(), static fn ( $r ) => ( $r['headers']['spacepress-event-id'] ?? '' ) === $update['id'] ) );
 $body    = json_decode( $retried[1]['body'] ?? 'null', true );
+eq( 'a retried delivery resolves the latest bearer token', $retried[1]['headers']['authorization'] ?? null, 'Bearer fixture.rotated' );
 check(
 	'both attempts carry the same event id; updates include previous',
 	count( $retried ) === 2 && 'comments.updated' === $body['event']
 	&& 'edited' === $body['data']['row']['body'] && 'first' === $body['data']['previous']['body'],
 	$retried
 );
+// A configuration change to HTTP must fail before the next attempt reaches a transport.
+putenv( "SP_HOOK_URL=http://127.0.0.1:$port/" );
+try {
+	Webhooks::deliver( json_decode( $job['input'], true ), array( 'jobId' => $job['id'] ) );
+	$error = null;
+} catch ( RuntimeException $exception ) {
+	$error = $exception->getMessage();
+} finally {
+	putenv( 'SP_HOOK_URL=' . $receiver_url );
+}
+eq( 'HTTP refuses bearer authentication', $error, 'webhook bearer authentication requires an HTTPS URL' );
 eq( 'webhook jobs retry up to 8 times', Webhooks::spec()['retries'], 8 );
 
 // ---- the seed on a preview binding (Loader::load's `preview`) ----------------------------------------------------

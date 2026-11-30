@@ -16,16 +16,17 @@ const suites = {
   platform: 'examples/emdash/platform/acceptance.test.mjs',
   plugins: 'examples/emdash/plugins/acceptance.test.mjs',
   'official-source': 'examples/emdash/official-sites/acceptance.test.mjs',
+  'native-blog': 'examples/emdash/blog/native-blog.test.mjs',
   lifecycle: 'scripts/dev/acceptance.test.mjs',
 };
 const requested = process.argv.slice(2);
 if (requested.includes('--help') || requested.includes('--list')) {
   console.log('Usage: node examples/emdash/test.mjs [suite ...]\n');
   console.log(Object.keys(suites).join('\n'));
-  console.log('\nDefault: all example suites. lifecycle is optional.');
+  console.log('\nDefault: Studio example suites. native-blog and lifecycle can be selected separately.');
   console.log('Builds SpacePress and installs shared Chromium dependencies. Set SP_BIN to reuse a matching binary.');
 } else {
-  const selected = requested.length ? [...new Set(requested)] : Object.keys(suites).filter((name) => name !== 'lifecycle');
+  const selected = requested.length ? [...new Set(requested)] : Object.keys(suites).filter((name) => !['lifecycle', 'native-blog'].includes(name));
   const unknown = selected.filter((name) => !Object.hasOwn(suites, name));
   if (unknown.length) throw new Error(`Unknown suite: ${unknown.join(', ')}. Use --list.`);
   if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Node.js 22 or newer is required.');

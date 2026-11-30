@@ -5,6 +5,7 @@
 //
 //   node --test packages/astro/test/emdash.test.mjs
 import assert from "node:assert/strict";
+import { parseHTML } from "linkedom";
 import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -57,10 +58,30 @@ before(async () => {
   // Every comment here comes from 127.0.0.1, as every comment forwarded from an Astro server comes
   // from its IP: WordPress's per-IP flood check is turned off for this test site (README: gaps).
   writeFileSync(join(site.dir, "content/mu-plugins/menu.php"), "<?php add_action('after_setup_theme', static fn () => register_nav_menu('primary', 'Primary'));\nremove_action('check_comment_flood', 'check_comment_flood_db', 10);\n");
-  wp("eval", "$m = wp_create_nav_menu('Main'); wp_update_nav_menu_item($m, 0, ['menu-item-title' => 'Home', 'menu-item-url' => home_url('/'), 'menu-item-type' => 'custom', 'menu-item-status' => 'publish']); set_theme_mod('nav_menu_locations', ['primary' => $m]);");
+  writeFileSync(join(site.dir, "content/mu-plugins/page-fragments.php"), `<?php
+add_filter('sp_public_page_fragments', static function ($slots, $ctx) {
+    $slots['head'] = '<meta name="wp-fragment" content="' . esc_attr($ctx['path']) . '">';
+    $slots['bodyStart'] = '<aside id="native-banner">WordPress banner</aside>';
+    $slots['bodyEnd'] = '<footer id="native-footer">WordPress footer</footer>';
+    return $slots;
+}, 10, 2);`);
+  wp("eval", "$m = wp_create_nav_menu('Main'); $home = wp_update_nav_menu_item($m, 0, ['menu-item-title' => 'Home', 'menu-item-url' => home_url('/'), 'menu-item-type' => 'custom', 'menu-item-status' => 'publish']); wp_update_nav_menu_item($m, 0, ['menu-item-title' => 'Garden', 'menu-item-parent-id' => $home, 'menu-item-url' => home_url('/garden'), 'menu-item-target' => '_blank', 'menu-item-type' => 'custom', 'menu-item-status' => 'publish']); set_theme_mod('nav_menu_locations', ['primary' => $m]);");
 
+  const image = spawnSync("php", ["-r", "imagepng(imagecreatetruecolor(160, 90));"]);
+  assert.equal(image.status, 0, image.stderr.toString());
+  const form = new FormData();
+  form.append("file", new Blob([image.stdout], { type: "image/png" }), "garden.png");
+  const upload = await fetch(`${site.url}/wp-json/spacepress/v1/media`, {
+    method: "POST", headers: { authorization: `Basic ${btoa(site.users.admin.appPassword)}` }, body: form,
+  });
+  const cover = (await upload.json()).data;
+  assert.equal(upload.status, 201);
+  await api("POST", "/promotions", { title: "Spring sale",
+    content: [{ layout: "hero", image: cover.id, label: "Spring" }], gallery: [{ image: cover.id, caption: "Garden" }], status: "published" });
+  const author = await api("POST", "/authors", { name: "Garden Desk", email: "garden@example.test", userId: site.users.admin.id, status: "published" });
   const first = await api("POST", "/posts", {
-    title: "First light", excerpt: "The garden in March.", status: "published", seoTitle: "SEO first light",
+    authorId: author.id,
+    cover: cover.id, title: "First light", excerpt: "The garden in March.", status: "published", seoTitle: "SEO first light",
     body: "<!-- wp:heading -->\n<h2 class=\"wp-block-heading\">Crocuses</h2>\n<!-- /wp:heading -->\n\n<!-- wp:paragraph -->\n<p>Up at <strong>last</strong> &amp; early.</p>\n<!-- /wp:paragraph -->",
   });
   const second = await api("POST", "/posts", { title: "Seed swap", excerpt: "Twelve packets.", status: "published", body: "<!-- wp:paragraph --><p>Beans.</p><!-- /wp:paragraph -->" });
@@ -84,9 +105,13 @@ after(() => {
 test("getEmDashCollection and getEmDashEntry read published posts in the templates' shape", async () => {
   const { entries, nextCursor } = await emdash.getEmDashCollection("posts", { limit: 1 });
   assert.equal(entries.length, 1);
-  assert.equal(nextCursor, "1");
+  assert.equal(typeof nextCursor, "string");
+  assert.doesNotMatch(nextCursor, /^\d+$/);
   const next = await emdash.getEmDashCollection("posts", { limit: 1, cursor: nextCursor });
   assert.equal(next.nextCursor, undefined);
+  assert.notEqual(next.entries[0].id, entries[0].id);
+  const legacy = await emdash.getEmDashCollection("posts", { limit: 1, cursor: "1" });
+  assert.deepEqual(legacy.entries, next.entries);
   const all = (await emdash.getEmDashCollection("posts")).entries.map((e) => e.id).sort();
   assert.deepEqual(all, ["first-light", "seed-swap"], "drafts stay out");
 
@@ -94,6 +119,9 @@ test("getEmDashCollection and getEmDashEntry read published posts in the templat
   assert.equal(entry.id, "first-light");
   assert.equal(entry.data.id, String(ids.first));
   assert.equal(entry.data.title, "First light");
+  assert.equal(entry.data.byline.displayName, "Garden Desk");
+  assert.equal(entry.data.bylines[0].source, "inferred");
+  assert.ok(!("email" in entry.data.byline) && !("userId" in entry.data.byline));
   assert.equal(entry.data.excerpt, "The garden in March.");
   assert.equal(entry.data.seoTitle, "SEO first light");
   assert.ok(entry.data.publishedAt instanceof Date && entry.data.updatedAt instanceof Date);
@@ -113,11 +141,58 @@ test("getEmDashCollection and getEmDashEntry read published posts in the templat
   assert.equal((await emdash.getEmDashEntry("pages", "about")).entry.data.title, "About");
 });
 
+test("reusable blocks and galleries receive typed media from one anonymous attachment read", async (t) => {
+  const { connect } = await import("../src/index.js");
+  const connection = connect({ site: site.url, anonymous: true });
+  const trace = t.mock.method(connection, "request");
+  const { entry } = await emdash.getEmDashEntry("promotions", "spring-sale");
+  const block = entry.data.content[0];
+  assert.equal(block._type, "hero");
+  assert.equal(block._version, 1);
+  assert.ok(block._key);
+  assert.ok(block.image.src.endsWith("garden.png"));
+  assert.deepEqual(entry.data.gallery[0].image, block.image);
+  assert.equal(trace.mock.calls.filter(call => call.arguments[1].includes("/media?include=")).length, 1);
+});
+
+test("sorting, offsets, ranges and field equality are applied in WordPress", async () => {
+  const first = await emdash.getEmDashCollection("posts", { orderBy: { title: "asc" }, limit: 1, rendered: false });
+  assert.equal(first.entries[0].id, "first-light");
+  assert.equal(first.hasMore, true);
+  const second = await emdash.getEmDashCollection("posts", { orderBy: { title: "asc" }, offset: 1, limit: 1, rendered: false });
+  assert.equal(second.entries[0].id, "seed-swap");
+  assert.equal(second.hasMore, false);
+  const filtered = await emdash.getEmDashCollection("posts", { where: { title: ["Seed swap"], published_at: { gt: "2000-01-01T00:00:00.000Z" } } });
+  assert.deepEqual(filtered.entries.map(e => e.id), ["seed-swap"]);
+  assert.equal((await emdash.getEmDashCollection("posts", { status: "draft" })).entries.length, 0);
+  assert.equal((await emdash.getEmDashEntry("posts", String(ids.second))).entry.id, "seed-swap");
+});
+
+test("public WordPress fragments reject authenticated reads and malformed route context", async () => {
+  const api = site.url + "/wp-json/spacepress/v1";
+  assert.equal((await (await fetch(api)).json()).data.pageFragments, true);
+  const anonymous = await fetch(api + "/page-fragments?path=/journal");
+  assert.equal((await anonymous.json()).data.head, '<meta name="wp-fragment" content="/journal">');
+  assert.equal((await fetch(api + "/page-fragments", { headers: { authorization: `Basic ${btoa(site.users.admin.appPassword)}` } })).status, 403);
+  assert.equal((await fetch(api + "/page-fragments?path=//example.test")).status, 400);
+});
+
+test("a slug list skips WordPress body requests when rendered is false", async (t) => {
+  const { connect } = await import("../src/index.js");
+  const connection = connect({ site: site.url, anonymous: true });
+  const probe = t.mock.method(connection, "request");
+  const { entries } = await emdash.getEmDashCollection("posts", { rendered: false });
+  assert.deepEqual(entries.map((e) => e.id).sort(), ["first-light", "seed-swap"]);
+  assert.ok(entries.every((e) => e.data.content.length === 0));
+  assert.equal(probe.mock.calls.some(({ arguments: [, path] }) => path.startsWith("/?")), false);
+});
+
 test("site settings, the menu, widgets, terms and search come from WordPress", async () => {
   const settings = await emdash.getSiteSettings();
   assert.deepEqual({ title: settings.title, tagline: settings.tagline }, { title: "The Journal", tagline: "Notes from the field" });
   const { data: menu } = await emdash.getMenuWithCacheHint("primary");
   assert.deepEqual(menu.items.map((i) => i.label), ["Home"]);
+  assert.deepEqual(menu.items[0].children.map(i => [i.label, i.target]), [["Garden", "_blank"]]);
   assert.equal((await emdash.getMenuWithCacheHint("footer")).data, null);
   const areas = await emdash.getWidgetAreas();
   assert.equal(areas[0].widgets[0].content[0].children[0].text, "A footer from wp-admin.");
@@ -126,6 +201,35 @@ test("site settings, the menu, widgets, terms and search come from WordPress", a
   assert.deepEqual(found.items.map((i) => i.slug), ["seed-swap"]);
   assert.equal(found.items[0].snippet, "<mark>Seed</mark> swap");
   assert.deepEqual((await emdash.search("unfinished", { collections: ["posts"], limit: 5 })).items, []);
+});
+
+test("parallel menu reads share one WordPress request per page and a failed read can retry", async (t) => {
+  const { connect } = await import("../src/index.js");
+  const { onRequest } = await import("../src/emdash/middleware.js");
+  const connection = connect({ site: site.url, anonymous: true });
+  const request = connection.request.bind(connection);
+  let calls = 0;
+  const probe = t.mock.method(connection, "request", (method, path, ...args) => {
+    if (path.endsWith("/menus?details=1") && ++calls === 1) return Promise.reject(new Error("temporary"));
+    return request(method, path, ...args);
+  });
+  const ctx = { isPrerendered: false, url: new URL("https://frontend.test/") };
+  const menus = () => Promise.all(["primary", "footer"].map(emdash.getMenuWithCacheHint));
+  await onRequest(ctx, async () => {
+    const first = await menus();
+    assert.equal(calls, 1);
+    assert.equal(first[0].data, null);
+    const recovered = await menus();
+    assert.equal(recovered[0].data.items[0].label, "Home");
+    assert.equal(calls, 2);
+    return new Response();
+  });
+  await onRequest(ctx, async () => {
+    await menus();
+    return new Response();
+  });
+  assert.equal(calls, 3);
+  probe.mock.restore();
 });
 
 test("rendered HTML splits into one block per top-level node, with nothing lost", () => {
@@ -158,7 +262,15 @@ test("a draft reads through a signed preview link, and only with it", async () =
   const link = await api("POST", `/posts/${ids.draft}/staged/preview`, {});
   const { requestContext } = await import("../src/emdash/context.js");
   const read = (token) => requestContext.run({ preview: token }, () => emdash.getEmDashEntry("posts", "unfinished"));
-  const { entry } = await read(link.token);
+  const { entry, isPreview } = await read(link.token);
+  assert.equal(isPreview, true);
+  assert.deepEqual(JSON.parse(entry.edit.title["data-emdash-ref"]), {
+    collection: "posts", id: String(ids.draft), status: entry.data.status, hasDraft: true, field: "title",
+  });
+  assert.deepEqual(emdash.getEditMeta(entry.data.content), { collection: "posts", id: String(ids.draft), field: "content" });
+  const publicEntry = (await emdash.getEmDashEntry("posts", "seed-swap")).entry;
+  assert.deepEqual({ ...publicEntry.edit }, {});
+  assert.equal(emdash.getEditMeta(publicEntry.data.content), undefined);
   assert.equal(entry?.data.title, "Unfinished, staged");
   assert.equal((await read(link.token.replace(/.$/, (c) => (c === "A" ? "B" : "A")))).entry, null, "a forged token reads nothing");
   assert.equal((await requestContext.run({ preview: link.token }, () => emdash.getEmDashEntry("posts", "seed-swap"))).entry.data.title, "Seed swap");
@@ -198,6 +310,14 @@ test("/api/search answers the templates' live search", async () => {
   assert.deepEqual(await (await GET({ url: new URL("http://astro.test/api/search?q=") })).json(), { items: [] });
 });
 
+test("official live search and WebMCP read the same public endpoint", async () => {
+  const { GET } = await import("../src/emdash/public-search.js");
+  for (const path of ["/_emdash/api/search", "/_emdash/api/search/suggest"]) {
+    const response = await GET({ url: new URL(path + "?q=seed&collections=posts&limit=1", "https://example.test") });
+    const { data } = await response.json();
+    assert.deepEqual(data.items.map(i => [i.collection, i.slug, i.snippet]), [["posts", "seed-swap", "<mark>Seed</mark> swap"]]);
+  }
+});
 test("astro build of a page written against \"emdash\" renders the site", { timeout: 300_000 }, () => {
   const out = join(work, "site");
   const run = spawnSync(process.execPath, [join(here, "../node_modules/astro/bin/astro.mjs"), "build", "--root", join(here, "emdash-site")], {
@@ -210,7 +330,24 @@ test("astro build of a page written against \"emdash\" renders the site", { time
   assert.match(index, /<h1>The Journal<\/h1>/);
   assert.match(index, /href="\/posts\/first-light"/);
   assert.match(index, /A footer from wp-admin\./);
+  const { document } = parseHTML(readFileSync(join(out, "dist/publishing/index.html"), "utf8"));
+  assert.equal(document.querySelector('head meta[name="wp-fragment"]').content.replace(/\/$/, ""), "/publishing");
+  assert.ok(document.querySelector("body > #native-banner") && document.querySelector("body > #native-footer"));
+  assert.equal(document.querySelector('meta[property="og:title"]').content, "SEO first light");
+  assert.equal(document.querySelector('meta[name="twitter:card"]').content, "summary");
+  assert.equal(JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent)["@type"], "BlogPosting");
+  assert.equal(document.querySelector("h1").textContent, "First light");
+  assert.equal(document.querySelector("h3 strong").textContent, "Tending roses");
+  assert.equal(document.querySelector(".emdash-code code").textContent, "const price = 2;");
+  assert.equal(document.querySelector("#untrusted"), null);
+  assert.equal(document.querySelector('aside[data-promo="sale"]').textContent, "Weekend seed sale");
   const post = readFileSync(join(out, "dist/posts/first-light/index.html"), "utf8");
+  const img = post.match(/<img[^>]+>/)?.[0] ?? "";
+  assert.match(img, /srcset="[^"]+ 80w, [^"]+ 160w"/);
+  assert.match(img, /width="160"/);
+  assert.match(img, /height="90"/);
+  assert.match(img, /fetchpriority="high"/);
+  assert.match(img, /sizes="100vw"/);
   assert.match(post, /<h2 class="wp-block-heading">Crocuses<\/h2>/);
   assert.match(post, /class="headings">Crocuses</);
 });

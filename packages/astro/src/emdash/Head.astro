@@ -1,17 +1,32 @@
 ---
-import { getSiteSettings } from './client.js';
-const settings = await getSiteSettings();
-interface Props { page: { title: string; description?: string | null; canonical?: string | null; image?: string | null; pageType?: string; seo?: { robots?: string | null }; articleMeta?: { publishedTime?: string | null; modifiedTime?: string | null; author?: string | null } } }
+import { getSiteSettings, pageFragments } from './client.js';
+import { structuredData } from './page.js';
+import type { PublicPageContext } from 'emdash/page';
+interface Props { page: PublicPageContext }
 const { page } = Astro.props;
+const [settings, fragments] = await Promise.all([getSiteSettings(), pageFragments(page)]);
+const title = page.seo?.ogTitle ?? page.pageTitle ?? page.title;
+const description = page.seo?.ogDescription || page.description;
+const image = page.seo?.ogImage || page.image;
+const article = page.pageType === 'article' ? page.articleMeta : undefined;
+const json = structuredData(page, title, description, image);
 ---
 {settings.favicon && <link rel="icon" href={settings.favicon.url} />}
-<meta name="description" content={page.description} />
-<meta property="og:title" content={page.title} />
-<meta property="og:description" content={page.description} />
-<meta property="og:type" content={page.pageType ?? 'website'} />
-{page.image && <meta property="og:image" content={page.image} />}
-{page.canonical && <link rel="canonical" href={page.canonical} />}
+{page.description && <meta name="description" content={page.description} />}
 {page.seo?.robots && <meta name="robots" content={page.seo.robots} />}
-{page.articleMeta?.publishedTime && <meta property="article:published_time" content={page.articleMeta.publishedTime} />}
-{page.articleMeta?.modifiedTime && <meta property="article:modified_time" content={page.articleMeta.modifiedTime} />}
-{page.articleMeta?.author && <meta name="author" content={page.articleMeta.author} />}
+{page.canonical && <link rel="canonical" href={page.canonical} />}
+<meta property="og:type" content={page.pageType === 'article' ? 'article' : 'website'} />
+{title && <meta property="og:title" content={title} />}
+{description && <meta property="og:description" content={description} />}
+{image && <meta property="og:image" content={image} />}
+{page.canonical && <meta property="og:url" content={page.canonical} />}
+{page.siteName && <meta property="og:site_name" content={page.siteName} />}
+<meta name="twitter:card" content={image ? 'summary_large_image' : 'summary'} />
+{title && <meta name="twitter:title" content={title} />}
+{description && <meta name="twitter:description" content={description} />}
+{image && <meta name="twitter:image" content={image} />}
+{article?.publishedTime && <meta property="article:published_time" content={article.publishedTime} />}
+{article?.modifiedTime && <meta property="article:modified_time" content={article.modifiedTime} />}
+{article?.author && <meta property="article:author" content={article.author} />}
+{json && <script type="application/ld+json" is:inline set:html={JSON.stringify(json).replaceAll('<', '\\u003c')} />}
+<Fragment set:html={fragments.head} />

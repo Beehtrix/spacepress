@@ -1,0 +1,6 @@
+---
+import Intro from "../components/Intro.astro";
+const { title } = Astro.props;
+const lead = Astro.slots.has("intro") ? "byline" : "summary";
+---
+<article><span>{lead}</span><h1>{title}</h1><Intro><slot name="intro" slot="lead"><i>subheading</i></slot></Intro><slot><p>Fallback</p></slot></article>

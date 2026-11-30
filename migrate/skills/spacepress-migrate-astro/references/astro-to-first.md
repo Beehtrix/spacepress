@@ -6,8 +6,9 @@
 | `z.string()`, `z.number()`, `z.boolean()`, `z.coerce.date()`, `z.enum()`, `z.array(z.string())` | `text()`, `number()`, `boolean()`, `date()`, `select()`, `json<string[]>()` | automatic |
 | `image()`, `reference()`, `z.object()`, `z.union()`, `.transform()` | a field chosen by hand in a `collection()` in `sp/` | by hand |
 | `file()` loader, a remote loader | a kind in `sp/`, content imported by the owner | by hand |
-| `src/layouts/X.astro` with `<slot />` | `sp/app/layout.tsx` with `{children}` | named slots: by hand |
-| `src/pages/x.astro` | `sp/app/x/page.tsx` | |
+| Imported `.astro` layouts and components | `sp/components/astro/` modules | Default slots, named slots and fallback content migrate with their callers. Document-level layouts need review. |
+| `src/pages/x.astro` | `sp/app/x/page.tsx` | The importer maps literal content and supported frontmatter, template expressions and component imports. The report identifies directives, scripts, styles and imports that need review. |
+| `[name].astro` with `export const prerender = false` | `sp/app/[name]/page.tsx` with typed `params` | `Astro.params.name` is read on each request. |
 | `src/pages/x.md` | `sp/app/x/page.md` | drop `layout:` |
 | `[slug].astro` / `[...slug].astro` + `getStaticPaths()` over a collection | the kind's `url: "/x/:slug"` or `"/x/:path"` + `sp/app/x/[slug]/page.tsx` taking `item` | |
 | `getCollection("x")`, `getEntry("x", id)` | `db.query.x.findMany(...)`, `findFirst({ where: { slug } })` | |

@@ -11,8 +11,7 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
 - An Astro site should be served by WordPress through SpacePress: editors in wp-admin, the pages in
   PHP. To keep Astro and read a SpacePress app instead, use `@spacepress/astro` (`www/content/docs/integrations/astro-and-clients.md`).
 
-The conversion is done by you, file by file, with the table in
-[references/astro-to-first.md](references/astro-to-first.md). There is no converter command.
+Run `spacepress-migrate --from astro app <project> --out <new-dir> --dry-run` to see which routes, collections and assets the importer can carry over. Remove `--dry-run` to write the candidate. Port each item marked `review` using the table in [references/astro-to-first.md](references/astro-to-first.md).
 
 ## Inputs required
 

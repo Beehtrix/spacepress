@@ -4,6 +4,7 @@
 import { defineConfig, mutation } from "spacepress";
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import * as nodeCrypto from "node:crypto";
+import { isAscii, isUtf8 } from "node:buffer";
 
 function signature(body: string): string {
   return createHmac("sha256", "key").update(Buffer.from(body)).digest().toString("base64") as string;
@@ -32,6 +33,7 @@ export const typedBuffers = mutation({}, () => {
     copy.equals(body) as boolean,
     Buffer.byteLength("é😀") as number,
     Buffer.isBuffer(joined) as boolean,
+    isUtf8(joined), isAscii(joined),
     decoded,
     JSON.stringify({ b: Buffer.from("ab") }),
     String(Buffer.from("x")),

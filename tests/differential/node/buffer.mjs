@@ -2,7 +2,7 @@
 // (tests/compiler_contracts.rs `binary_data_matches_node_through_generated_php`), with equal results.
 // Errors are compared by name and code, not message. Buffers here never share Node's 8 KiB pool, so
 // no case reads `buf.buffer` of a small Buffer made by from, concat or allocUnsafe.
-import { Buffer as Imported, constants, kMaxLength, atob, btoa } from "node:buffer";
+import { Buffer as Imported, constants, kMaxLength, atob, btoa, isUtf8, isAscii } from "node:buffer";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 const caught = (f) => {
@@ -38,6 +38,18 @@ export function bufferEncodings() {
   out.push(["😀YQ", "YWĀJj", "YWJţ", "YWJjZAĀ=="].map((t) => [...Buffer.from(t, "base64")].join(".")));
   out.push(["aŢ", "Ţa"].map((t) => [...Buffer.from(t, "hex")].join(".")), Buffer.byteLength("aŢ", "base64"));
   return out;
+}
+
+export function byteValidation() {
+  const boundary = new Uint8Array([255, 0, 127, 0xf0, 0x9f, 0x98, 0x80, 255]);
+  const inputs = [
+    Buffer.alloc(0), Buffer.from("plain"), Buffer.from("é😀"),
+    boundary.buffer, boundary.subarray(1, 3), boundary.subarray(3, 7), boundary.subarray(4, 7),
+    new Uint8Array([0xc0, 0x80]), new Uint8Array([0xed, 0xa0, 0x80]),
+    new Uint16Array([0, 65]), new Uint16Array([0xffff]), new DataView(boundary.buffer),
+    "hello", null, undefined,
+  ];
+  return inputs.map(input => [caught(() => isUtf8(input)), caught(() => isAscii(input))]);
 }
 
 export function bufferInterop() {

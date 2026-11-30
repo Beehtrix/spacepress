@@ -201,6 +201,291 @@
       "file": "blog/emdash-env.d.ts",
       "upstream": "templates/blog/emdash-env.d.ts",
       "sha256": "7f813222e8cb534a2e7e533689f6ab287e1413e27adaf0eb97f5077e45bea9b8"
+    },
+    {
+      "file": "marketing/emdash-env.d.ts",
+      "upstream": "templates/marketing/emdash-env.d.ts",
+      "sha256": "f35064fc34db43f79d010011868773f48f174daaf74569db1d18fa32c35153f5"
+    },
+    {
+      "file": "marketing/seed/seed.json",
+      "upstream": "templates/marketing/seed/seed.json",
+      "sha256": "779e717eb3c3d3ecc61a677ec4d096c6a018a9cdf51cc406f0a327ba7c43f5c8"
+    },
+    {
+      "file": "marketing/src/components/MarketingBlocks.astro",
+      "upstream": "templates/marketing/src/components/MarketingBlocks.astro",
+      "sha256": "c415e6a146864accbf6b7dea2474133b6ac1789bc87b789d3bbb28068868825d"
+    },
+    {
+      "file": "marketing/src/components/PageView.astro",
+      "upstream": "templates/marketing/src/components/PageView.astro",
+      "sha256": "66b35271b792ec8d1fb62aeb9ca708db215f6719a6603756a5399cad04659620"
+    },
+    {
+      "file": "marketing/src/components/blocks/CTA.astro",
+      "upstream": "templates/marketing/src/components/blocks/CTA.astro",
+      "sha256": "cedca09fbc5a7326f4fe571c464a87f788a31afeb1e329da9a64825b37246ef6"
+    },
+    {
+      "file": "marketing/src/components/blocks/Contact.astro",
+      "upstream": "templates/marketing/src/components/blocks/Contact.astro",
+      "sha256": "fefc445bc153ac6f6a36e1afc932d253296e9a0f5464148e9026141d2f528704"
+    },
+    {
+      "file": "marketing/src/components/blocks/FAQ.astro",
+      "upstream": "templates/marketing/src/components/blocks/FAQ.astro",
+      "sha256": "561af558d2e36bf060e563701a296ae1ea66391387f0ac130d61e94f64b42f37"
+    },
+    {
+      "file": "marketing/src/components/blocks/Features.astro",
+      "upstream": "templates/marketing/src/components/blocks/Features.astro",
+      "sha256": "d782ef10d85c2dc3575823df9c583097ee6748e9c3bf185d9e17ede53c053528"
+    },
+    {
+      "file": "marketing/src/components/blocks/Hero.astro",
+      "upstream": "templates/marketing/src/components/blocks/Hero.astro",
+      "sha256": "b54daadd7c0008e186939dcdfa1be3bac2a4ea8d43e701a80c4a7ae4e46c7e29"
+    },
+    {
+      "file": "marketing/src/components/blocks/Logos.astro",
+      "upstream": "templates/marketing/src/components/blocks/Logos.astro",
+      "sha256": "f2df1bd85a5a33f16e8a02d0fedc681b73c149f0dc05c9a398f697fb87e59108"
+    },
+    {
+      "file": "marketing/src/components/blocks/Pricing.astro",
+      "upstream": "templates/marketing/src/components/blocks/Pricing.astro",
+      "sha256": "92e400b93b5cf40ebd0ac8635527026e9a26150bfaed59db71e8b6fa1a26f006"
+    },
+    {
+      "file": "marketing/src/components/blocks/Split.astro",
+      "upstream": "templates/marketing/src/components/blocks/Split.astro",
+      "sha256": "a80d307eddcc0546fc59143328ab6186b8ddd624e8d229c7961e606f39617e9a"
+    },
+    {
+      "file": "marketing/src/components/blocks/Stats.astro",
+      "upstream": "templates/marketing/src/components/blocks/Stats.astro",
+      "sha256": "70185349c9ebf08b5e5d7633bd80513fb2444afa64a7ef38933b720ae03817db"
+    },
+    {
+      "file": "marketing/src/components/blocks/Testimonials.astro",
+      "upstream": "templates/marketing/src/components/blocks/Testimonials.astro",
+      "sha256": "b7af5b32743b85155e6e98e6aec2233fc96814049b0c1eb4b114da14847a7a69"
+    },
+    {
+      "file": "marketing/src/components/blocks/Text.astro",
+      "upstream": "templates/marketing/src/components/blocks/Text.astro",
+      "sha256": "6d3a33c21c66370371db860ac05697447c52535d1fe96b415f443689851a3f17"
+    },
+    {
+      "file": "marketing/src/components/blocks/index.ts",
+      "upstream": "templates/marketing/src/components/blocks/index.ts",
+      "sha256": "666a138b13d00bd7f230a720be2da04aa20ecefcb0e8ad39c55bbac9310f6b8f"
+    },
+    {
+      "file": "marketing/src/icons/.gitkeep",
+      "upstream": "templates/marketing/src/icons/.gitkeep",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "file": "marketing/src/layouts/Base.astro",
+      "upstream": "templates/marketing/src/layouts/Base.astro",
+      "sha256": "99cbe301f0a85710bb00511b45e061c370054ed4d312f2a5a284983dc302d93d"
+    },
+    {
+      "file": "marketing/src/live.config.ts",
+      "upstream": "templates/marketing/src/live.config.ts",
+      "sha256": "5a04761c5d354874c09bd376adc47b68c0af6c5f02984b86a480fc4a656d3e57"
+    },
+    {
+      "file": "marketing/src/pages/404.astro",
+      "upstream": "templates/marketing/src/pages/404.astro",
+      "sha256": "93e0172a733d084b59a6b8c3744ac35b0a10d4887d39694dc7c3c138627987cf"
+    },
+    {
+      "file": "marketing/src/pages/[slug].astro",
+      "upstream": "templates/marketing/src/pages/[slug].astro",
+      "sha256": "3dd267a7e0646e854989737719250d380c27cdefb0edc37ec8d1b1922d59b346"
+    },
+    {
+      "file": "marketing/src/pages/home.astro",
+      "upstream": "templates/marketing/src/pages/home.astro",
+      "sha256": "7b56938bbb2c4b726482f4c7d206d1f5a9d03dea9e3f04b398dee98f76bebfa0"
+    },
+    {
+      "file": "marketing/src/pages/index.astro",
+      "upstream": "templates/marketing/src/pages/index.astro",
+      "sha256": "d157e79e03f0f528cefad7e54781a4825733f10c9bc3d45b30c84453df8ef58a"
+    },
+    {
+      "file": "marketing/src/styles/theme.css",
+      "upstream": "templates/marketing/src/styles/theme.css",
+      "sha256": "36c144725c83ea820cf3d23e3a663b343d8db0c9dcd145fa82293cc8aadf053f"
+    },
+    {
+      "file": "marketing/src/styles/tokens.css",
+      "upstream": "templates/marketing/src/styles/tokens.css",
+      "sha256": "fb2306f4c049fd8ee0211bc7fb802408d9ffe6cb43ee3f85f3fe4fa6dd899af2"
+    },
+    {
+      "file": "marketing/src/utils/page.ts",
+      "upstream": "templates/marketing/src/utils/page.ts",
+      "sha256": "9075640192a5b6f23a5a69e6cae18ef82ec288d2b5303df77e09d2319fb66487"
+    },
+    {
+      "file": "marketing/src/utils/site.ts",
+      "upstream": "templates/marketing/src/utils/site.ts",
+      "sha256": "2d54a4e680d0248b841e7cb03bdd29043d886e49b9b24030fde6627d1a248bf2"
+    },
+    {
+      "file": "marketing/src/utils/text.ts",
+      "upstream": "templates/marketing/src/utils/text.ts",
+      "sha256": "f3b76fc373c128243110b06b25bdc5b340ea84f68a2d1289b2a26af6dabf7c57"
+    },
+    {
+      "file": "marketing/tsconfig.json",
+      "upstream": "templates/marketing/tsconfig.json",
+      "sha256": "133d72bb482e8c3a7427532465212e955340b37a6a5eb557b27df74790571ca6"
+    },
+    {
+      "file": "portfolio/emdash-env.d.ts",
+      "upstream": "templates/portfolio/emdash-env.d.ts",
+      "sha256": "3a96882be3f9d06eceee870c44ac0a4a0b9b58917062920f01dc74aac684aa6b"
+    },
+    {
+      "file": "portfolio/seed/seed.json",
+      "upstream": "templates/portfolio/seed/seed.json",
+      "sha256": "ab64a79379b8cf01ecbb9c30e609444656f6501b211e32fe77be8901ea561bfc"
+    },
+    {
+      "file": "portfolio/src/components/EditorNote.astro",
+      "upstream": "templates/portfolio/src/components/EditorNote.astro",
+      "sha256": "c6689a77f771398ed4cedbc6cb0c25ede6a97df4d6b4c11210a0484e7c1d80d2"
+    },
+    {
+      "file": "portfolio/src/components/PageBlocks.astro",
+      "upstream": "templates/portfolio/src/components/PageBlocks.astro",
+      "sha256": "98769d8f8a40b770d7248a3b4e4b14f113e7c30c933fb1b7d62b33e9edef7614"
+    },
+    {
+      "file": "portfolio/src/components/PageView.astro",
+      "upstream": "templates/portfolio/src/components/PageView.astro",
+      "sha256": "1e5796be84ffc96b9d2317d906dcfb6849dad7422470d925025c37b12d3c0333"
+    },
+    {
+      "file": "portfolio/src/components/ProjectCard.astro",
+      "upstream": "templates/portfolio/src/components/ProjectCard.astro",
+      "sha256": "45ffcbc5c39a21f3e9948bf9a73c58b4a484fe2e1dce414efff3bacd7148712f"
+    },
+    {
+      "file": "portfolio/src/components/blocks/Clients.astro",
+      "upstream": "templates/portfolio/src/components/blocks/Clients.astro",
+      "sha256": "1ebbbbb95aab4a0225bbb957dc7fd37020d933ba409e2769e0c77f3026b2ec17"
+    },
+    {
+      "file": "portfolio/src/components/blocks/Contact.astro",
+      "upstream": "templates/portfolio/src/components/blocks/Contact.astro",
+      "sha256": "aa275744e83a815925e8ce07c72f256f716ac80e44c18b25226edf2100884aef"
+    },
+    {
+      "file": "portfolio/src/components/blocks/SelectedWork.astro",
+      "upstream": "templates/portfolio/src/components/blocks/SelectedWork.astro",
+      "sha256": "a4b6439cddce5f91d8223964fdf434e169096b2fedd45edca533a42d474499f6"
+    },
+    {
+      "file": "portfolio/src/components/blocks/Statement.astro",
+      "upstream": "templates/portfolio/src/components/blocks/Statement.astro",
+      "sha256": "2c9fe90e5621ccb967f97dbd9c83c1b8600a684d5cce45f26a6a56a7d53db7b8"
+    },
+    {
+      "file": "portfolio/src/layouts/Base.astro",
+      "upstream": "templates/portfolio/src/layouts/Base.astro",
+      "sha256": "aaf8348d90061982d241705811f2a0186fc0572535309cd382813124f2630025"
+    },
+    {
+      "file": "portfolio/src/live.config.ts",
+      "upstream": "templates/portfolio/src/live.config.ts",
+      "sha256": "5a04761c5d354874c09bd376adc47b68c0af6c5f02984b86a480fc4a656d3e57"
+    },
+    {
+      "file": "portfolio/src/pages/404.astro",
+      "upstream": "templates/portfolio/src/pages/404.astro",
+      "sha256": "5600ece82a096e6acf05ce20f8d50a640a4add47a07a28e0c55610769392d987"
+    },
+    {
+      "file": "portfolio/src/pages/[slug].astro",
+      "upstream": "templates/portfolio/src/pages/[slug].astro",
+      "sha256": "f8e6750b5fd728ecb00c89ceb42e3ae07e3210eb4faf2c07319fca221847de8d"
+    },
+    {
+      "file": "portfolio/src/pages/home.astro",
+      "upstream": "templates/portfolio/src/pages/home.astro",
+      "sha256": "7c6149c4ca6581c5358b8ef466676a22f04db8ad204266370adbb12c55b21f3b"
+    },
+    {
+      "file": "portfolio/src/pages/index.astro",
+      "upstream": "templates/portfolio/src/pages/index.astro",
+      "sha256": "f47baaf5568ba2fc8f7bb3561334dc3dee8e28b2d34c46406b238e090427d86d"
+    },
+    {
+      "file": "portfolio/src/pages/rss.xml.ts",
+      "upstream": "templates/portfolio/src/pages/rss.xml.ts",
+      "sha256": "a198a8e46c30595a18f5b6cad59a7a2b25e15e16611adc85af42daeb6550c1e4"
+    },
+    {
+      "file": "portfolio/src/pages/work/[slug].astro",
+      "upstream": "templates/portfolio/src/pages/work/[slug].astro",
+      "sha256": "d2d67dcb81dcaf40ebbe63fa12f4be22661387409ed5be6f6e744268861fd8e4"
+    },
+    {
+      "file": "portfolio/src/pages/work/index.astro",
+      "upstream": "templates/portfolio/src/pages/work/index.astro",
+      "sha256": "028877039409f637ef286ca4868493376205bb5a043312a2c97f2a1dc3943e1f"
+    },
+    {
+      "file": "portfolio/src/styles/prose.css",
+      "upstream": "templates/portfolio/src/styles/prose.css",
+      "sha256": "62d677ff0b8500552fa7b0808db8316290406a92c95b8ba400c1290ff9b903b0"
+    },
+    {
+      "file": "portfolio/src/styles/theme.css",
+      "upstream": "templates/portfolio/src/styles/theme.css",
+      "sha256": "efb720752f56bf5a4d6400e1ebfb9e527e27de701858105e8327dd6840064450"
+    },
+    {
+      "file": "portfolio/src/styles/tokens.css",
+      "upstream": "templates/portfolio/src/styles/tokens.css",
+      "sha256": "ba8b41b0f0ac8173a45eaa72395a151c8e2e23b699fd08e7f5a20c7375087259"
+    },
+    {
+      "file": "portfolio/src/utils/media.ts",
+      "upstream": "templates/portfolio/src/utils/media.ts",
+      "sha256": "13078a7f6885fbbd1c171142757356dbc6836c1fbd02ccca51c660e6c0c2f706"
+    },
+    {
+      "file": "portfolio/src/utils/page.ts",
+      "upstream": "templates/portfolio/src/utils/page.ts",
+      "sha256": "485802f9fa8dd205dc79d05a76aa3611b49000db9d5e0d1382efe6232ca8761d"
+    },
+    {
+      "file": "portfolio/src/utils/selected-work.ts",
+      "upstream": "templates/portfolio/src/utils/selected-work.ts",
+      "sha256": "584b549b9c1dcf209a67fa47e7825a64b756d477723ec14e821948a04636bf5a"
+    },
+    {
+      "file": "portfolio/src/utils/social.ts",
+      "upstream": "templates/portfolio/src/utils/social.ts",
+      "sha256": "04d9289d4a3a44a0dc63f241f6640d26842808a7390a3a669612156a1e50e851"
+    },
+    {
+      "file": "portfolio/tsconfig.json",
+      "upstream": "templates/portfolio/tsconfig.json",
+      "sha256": "133d72bb482e8c3a7427532465212e955340b37a6a5eb557b27df74790571ca6"
+    },
+    {
+      "file": "marketing/package.json",
+      "upstream": "templates/marketing/package.json",
+      "sha256": "1e0719174a8dbb8bded4fad2e0864fdbab35ffdc39579904d23613437900d2df"
     }
   ]
 }

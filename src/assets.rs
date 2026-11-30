@@ -14,6 +14,8 @@
 //! Every emitted file is named `<stem>-<hash>.<ext>` from a SHA-256 of its bytes under `sp/app/assets/`,
 //! so a changed file gets a new URL and an old one never changes (1-year immutable `Cache-Control`).
 
+pub(crate) mod responsive;
+
 use crate::diag::{Diag, Result, Span};
 use indexmap::IndexMap;
 use sha2::{Digest, Sha256};

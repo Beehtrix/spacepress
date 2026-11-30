@@ -4925,7 +4925,7 @@ fn validate_phase2(cfg: &IndexMap<String, Value>, ev: &Evaluator<'_>, span: Span
         };
         for v in items.borrow().iter() {
             let o = object(v, span, "webhook")?;
-            keys(&o, &["url", "secret", "events"], span, "webhook")?;
+            keys(&o, &["url", "secret", "bearerToken", "events"], span, "webhook")?;
             let secret = env_value(o.get("secret"), span)?;
             let url = match o.get("url") {
                 Some(Value::Env(n)) => serde_json::json!({"env": n.as_ref()}),
@@ -4958,9 +4958,11 @@ fn validate_phase2(cfg: &IndexMap<String, Value>, ev: &Evaluator<'_>, span: Span
                 }
                 normalized.push(event);
             }
-            out.schema
-                .webhooks
-                .push(serde_json::json!({"url": url, "secret": secret, "events": normalized}));
+            let mut hook = serde_json::json!({"url": url, "secret": secret, "events": normalized});
+            if let Some(token) = o.get("bearerToken").filter(|v| !matches!(v, Value::Undef)) {
+                hook["bearerToken"] = env_value(Some(token), ev.key_span(v, "bearerToken").unwrap_or(span))?;
+            }
+            out.schema.webhooks.push(hook);
         }
     }
     // The store's own abilities are registered beside the app's, under the app's namespace. An app

@@ -384,9 +384,9 @@ pub fn build(
         let source = analysis.store().map_err(|d| d.phase(diag::Code::Compile))?;
         // Named by the bytes the app plugin serves, which are immutable under that name.
         let shipped = crate::minify::module(&source);
-        let hash: String = {
+        let digest = |bytes: &str| {
             use sha2::{Digest, Sha256};
-            crate::hex(&Sha256::digest(shipped.as_bytes())[..6])
+            crate::hex(&Sha256::digest(bytes.as_bytes())[..6])
         };
         let stem = analysis
             .namespace
@@ -394,10 +394,19 @@ pub fn build(
             .next()
             .unwrap_or("island")
             .to_ascii_lowercase();
+        let file = format!("{stem}.{}.js", digest(&shipped));
+        let entry = analysis
+            .deferred_entry(&format!("@spacepress/islands/{file}"))
+            .map_err(|d| d.phase(diag::Code::Compile))?
+            .map(|source| {
+                let js = crate::minify::module(&source);
+                (format!("{stem}-entry.{}.js", digest(&js)), js)
+            });
         schema.islands.insert(
             analysis.namespace.clone(),
             schema::Island {
-                file: format!("{stem}.{hash}.js"),
+                file,
+                entry,
                 source,
                 shipped,
                 actions: analysis.server_actions.iter().cloned().collect(),

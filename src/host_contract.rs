@@ -137,6 +137,11 @@ pub const HOOKS: &[(&str, &str, &str)] = &[
         "overrides the app REST API namespace under `/wp-json/` (default `spacepress/v1`, or `SP_API_NAMESPACE` constant)",
     ),
     (
+        "sp_inline_stylesheet_limit",
+        "filter",
+        "maximum stylesheet size in bytes to inline on a route. Defaults to 4096. Return the integer 0 to serve every imported stylesheet as a separately cacheable file",
+    ),
+    (
         "sp_identity_api_namespace",
         "filter",
         "overrides the identity REST API namespace under `/wp-json/` (default `spacepress-identity/v1`, or `SP_IDENTITY_API_NAMESPACE` constant)",

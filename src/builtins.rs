@@ -17,6 +17,8 @@ pub enum BuiltinModule {
     Events,
     Util,
     Zlib,
+    /// The byte helpers imported from spacepress/server. This is not a Node module.
+    ServerBytes,
 }
 
 impl BuiltinModule {
@@ -42,6 +44,7 @@ impl BuiltinModule {
             BuiltinModule::Events => "events",
             BuiltinModule::Util => "util",
             BuiltinModule::Zlib => "zlib",
+            BuiltinModule::ServerBytes => "spacepress/server.bytes",
         }
     }
 
@@ -55,12 +58,14 @@ impl BuiltinModule {
             BuiltinModule::Events => "node:events",
             BuiltinModule::Util => "node:util",
             BuiltinModule::Zlib => "node:zlib",
+            BuiltinModule::ServerBytes => "spacepress/server.bytes",
         }
     }
 
     /// The exports SpacePress code may import. A module with none isn't available yet.
     pub const fn exports(self) -> &'static [&'static str] {
         match self {
+            BuiltinModule::ServerBytes => &["xxHash32", "deflateSync", "inflateSync", "gzipSync", "gunzipSync"],
             BuiltinModule::Crypto => &[
                 "createHash",
                 "createHmac",
@@ -97,7 +102,7 @@ impl BuiltinModule {
                 "webcrypto",
                 "subtle",
             ],
-            BuiltinModule::Buffer => &["Buffer", "constants", "kMaxLength", "atob", "btoa"],
+            BuiltinModule::Buffer => &["Buffer", "constants", "kMaxLength", "atob", "btoa", "isUtf8", "isAscii"],
             BuiltinModule::Path => &[
                 "join",
                 "resolve",

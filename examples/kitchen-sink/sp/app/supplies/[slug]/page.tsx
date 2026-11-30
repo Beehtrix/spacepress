@@ -1,5 +1,6 @@
 import { Content, Link, notFound } from "spacepress/app";
 import type { PageProps } from "./$types";
+import { displayPrice } from "../../../shop";
 
 export const metadata = ({ item }: PageProps) => ({ title: item?.name ?? "Kitchen supplies" });
 
@@ -9,7 +10,7 @@ export default function Supply({ item }: PageProps) {
   return (
     <article>
       <h1>{item.name}</h1>
-      <p>USD {item.price}{item.sku && ` · SKU ${item.sku}`}</p>
+      <p>USD {displayPrice(item.price)}{item.sku && ` · SKU ${item.sku}`}</p>
       <Content value={item.description} />
       {item.purchasable && <a href={`/cart/?add-to-cart=${item.id}`}>Add to cart</a>}
       <Link href="/shop">All supplies</Link>

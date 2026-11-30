@@ -82,6 +82,8 @@ pub enum Binding {
 pub struct Analysis {
     /// `<app>/<Component>`.
     pub namespace: String,
+    /// The requested loading policy, if the component can start asynchronously.
+    loading: Option<IslandLoading>,
     pub bindings: BTreeMap<String, Binding>,
     /// useState fields in source order: (field, initial expression).
     pub state: Vec<(String, Expr)>,
@@ -119,6 +121,43 @@ pub struct Analysis {
     /// name (`const fetch = …`) is the module's, which the browser doesn't have, so it is refused
     /// rather than read as the global.
     pub module_names: BTreeSet<String>,
+}
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+enum IslandLoading {
+    Visible,
+    Idle,
+    Media(String),
+}
+
+impl IslandLoading {
+    fn parse(expr: &Expr) -> Result<Option<Self>> {
+        match &expr.kind {
+            ExprKind::As(inner, _) => return Self::parse(inner),
+            ExprKind::Str(s) => match s.as_str() {
+                "eager" => return Ok(None),
+                "visible" => return Ok(Some(Self::Visible)),
+                "idle" => return Ok(Some(Self::Idle)),
+                _ => {}
+            },
+            ExprKind::Object(props) => {
+                if let [Prop::KV(PropKey::Static(key), value)] = props.as_slice()
+                    && key == "media"
+                    && let ExprKind::Str(query) = &value.kind
+                    && !query.trim().is_empty()
+                {
+                    return Ok(Some(Self::Media(query.clone())));
+                }
+            }
+            _ => {}
+        }
+        Err(refuse(
+            expr.span,
+            "invalid islandLoading policy",
+            "export a literal \"visible\", \"idle\", \"eager\", or { media: \"(min-width: 60rem)\" }",
+        ))
+    }
 }
 
 pub(crate) fn refuse(span: Span, message: impl Into<String>, help: impl Into<String>) -> Diag {
@@ -278,15 +317,21 @@ pub fn analyse(
             _ => {}
         }
     }
-    // Module-level shared state.
+    // Module-level shared state and the optional island loading policy.
     for stmt in &module.body {
         let Stmt::Exported(inner) = stmt else { continue };
-        if let Stmt::Decl {
+        let Stmt::Decl {
             pat: Pat::Id(name, _),
             init: Some(init),
             ..
         } = &**inner
-            && let ExprKind::Call { callee, args, .. } = &init.kind
+        else {
+            continue;
+        };
+        if name == "islandLoading" {
+            a.loading = IslandLoading::parse(init)?;
+        }
+        if let ExprKind::Call { callee, args, .. } = &init.kind
             && hook(callee, &hooks) == Some("sharedState")
         {
             let [ArrEl::Item(obj)] = args.as_slice() else {
@@ -892,6 +937,9 @@ pub fn analyse(
     for (_, action) in &a.mutations {
         called.insert(action.clone());
     }
+    if a.loading.is_some() && a.needs_eager_bindings(f) {
+        a.loading = None;
+    }
     a.server_actions = called;
     a.file_uploads = uploads;
     Ok(a)
@@ -974,6 +1022,96 @@ impl Analysis {
         reads && ok
     }
 
+    fn needs_eager_bindings(&self, component: &Func) -> bool {
+        if !self.events.is_empty() {
+            return true;
+        }
+
+        // Core evaluates derived getters on the first render. Their action implementations
+        // and any helper for calling a server action must already be present.
+        let mut eager = false;
+        for (_, expr) in &self.derived {
+            visit_deep(expr, &mut |x| {
+                eager |= match &x.kind {
+                    ExprKind::Ident(n) => matches!(
+                        self.bindings.get(n),
+                        Some(Binding::Action | Binding::ServerAction(_) | Binding::UploadFile)
+                    ),
+                    ExprKind::Member { obj, prop, .. } if matches!(prop.as_str(), "mutate" | "reset") => {
+                        matches!(&obj.kind, ExprKind::Ident(n) if matches!(self.bindings.get(n), Some(Binding::Mutation(_))))
+                    }
+                    _ => false,
+                };
+            });
+        }
+        func_exprs(component, &mut |e| {
+            visit_deep(e, &mut |x| {
+                eager |= match &x.kind {
+                    // Browser capabilities such as window.open, clipboard or an input's showPicker
+                    // require transient user activation. Keep DOM/ref access on the original dispatch.
+                    ExprKind::Ident(n) => {
+                        matches!(n.as_str(), "window" | "document" | "navigator" | "globalThis")
+                            || matches!(self.bindings.get(n), Some(Binding::Ref))
+                    }
+                    ExprKind::Jsx(jsx) => jsx.attrs.iter().any(|attr| {
+                        let JsxAttr::Named { name, value, .. } = attr else {
+                            return false;
+                        };
+                        if !name.to_ascii_lowercase().starts_with("on") {
+                            return false;
+                        }
+                        // currentTarget, cancellation and input values belong to the original event.
+                        match &value.kind {
+                            ExprKind::Func(f) => !f.params.is_empty(),
+                            ExprKind::Ident(n) => {
+                                self.actions.iter().any(|(name, f)| name == n && !f.params.is_empty())
+                            }
+                            _ => false,
+                        }
+                    }),
+                    _ => false,
+                };
+            })
+        });
+        eager
+    }
+
+    pub fn deferred(&self) -> bool {
+        self.loading.is_some()
+    }
+
+    fn state_source(&self) -> Result<String> {
+        let mut out = String::from("{\n");
+        for (name, init) in &self.shared {
+            let _ = writeln!(out, "    {name}: {},", self.js(init, &Scope::default())?);
+        }
+        for (name, e) in &self.derived {
+            let body = format!("      return {};\n", self.js(e, &Scope::default())?);
+            let _ = writeln!(out, "    get {name}() {{\n{}{body}    }},", prologue(&body, "      "));
+        }
+        out.push_str("  }");
+        Ok(out)
+    }
+
+    /// Core evaluates text/bind/each immediately. Register their getters before hydration;
+    /// the implementation and its live/typed-client dependencies are a dynamic module edge.
+    pub fn deferred_entry(&self, implementation: &str) -> Result<Option<String>> {
+        let Some(policy) = &self.loading else { return Ok(None) };
+        let policy = serde_json::to_string(policy).expect("loading policy");
+        let names = |items: &[(String, Rc<Func>)]| items.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>();
+        let mut mounts = names(&self.init);
+        mounts.extend(self.live.iter().map(|(field, ..)| format!("live_{field}")));
+        Ok(Some(format!(
+            "import {{ store, getContext, getConfig, withScope }} from '@wordpress/interactivity';\nimport {{ deferredIsland }} from '@spacepress/defer';\nconst ns = {};\nconst {{ state }} = store(ns, {{ state: {} }});\ndeferredIsland(ns, {policy}, () => import({}), {}, {}, {});\n",
+            js_str(&self.namespace),
+            self.state_source()?,
+            js_str(implementation),
+            serde_json::to_string(&names(&self.actions)).unwrap(),
+            serde_json::to_string(&names(&self.watch)).unwrap(),
+            serde_json::to_string(&mounts).unwrap(),
+        )))
+    }
+
     /// The store module (plain JavaScript).
     pub fn store(&self) -> Result<String> {
         let mut out =
@@ -1015,15 +1153,10 @@ impl Analysis {
             out.push('\n');
         }
         let _ = writeln!(out, "const {{ state, actions }} = store(ns, {{");
-        out.push_str("  state: {\n");
-        for (name, init) in &self.shared {
-            let _ = writeln!(out, "    {name}: {},", self.js(init, &Scope::default())?);
+        if !self.deferred() {
+            let _ = writeln!(out, "  state: {},", self.state_source()?);
         }
-        for (name, e) in &self.derived {
-            let body = format!("      return {};\n", self.js(e, &Scope::default())?);
-            let _ = writeln!(out, "    get {name}() {{\n{}{body}    }},", prologue(&body, "      "));
-        }
-        out.push_str("  },\n  actions: {\n");
+        out.push_str("  actions: {\n");
         for (name, f) in &self.actions {
             out.push_str(&self.function(name, f, "    ")?);
         }

@@ -782,6 +782,14 @@ fn obj(fields: &[(&str, Ty)]) -> Ty {
     )
 }
 
+pub fn money_format() -> Ty {
+    obj(&[
+        ("scale", Ty::Num),
+        ("decimalSeparator", Ty::Str),
+        ("groupSeparator", Ty::Str),
+    ])
+}
+
 /// `{ id, name, role }` (§5.1).
 pub fn user() -> Ty {
     obj(&[("id", Ty::Num), ("name", Ty::Str), ("role", role())])

@@ -1,0 +1,7 @@
+---
+import Media from './Media.astro';
+interface Props { node: { asset?: { url?: string; _ref?: string }; caption?: string; width?: number; height?: number } }
+const { node } = Astro.props;
+---
+{node.asset && <figure><Media value={{ src: node.asset.url, id: node.asset._ref, mimeType: 'video/mp4', width: node.width, height: node.height }} />
+  {node.caption && <figcaption>{node.caption}</figcaption>}</figure>}

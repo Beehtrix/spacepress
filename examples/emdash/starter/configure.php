@@ -27,6 +27,17 @@ if ( 'blank' !== $mode ) {
 	if ( is_wp_error( $category ) || is_wp_error( $tag ) ) {
 		WP_CLI::error( 'Unable to seed publication terms.' );
 	}
+	$bylines = array();
+	if ( 'blog' === $mode ) {
+		$desk  = wp_insert_term( 'Field Notes Desk', 'sp_credits' );
+		$guest = wp_insert_term( 'Guest Contributor', 'sp_credits' );
+		if ( is_wp_error( $desk ) || is_wp_error( $guest ) ) {
+			WP_CLI::error( 'Unable to seed publication bylines.' );
+		}
+		$bylines = array( (int) $desk['term_id'], (int) $guest['term_id'] );
+		update_term_meta( $bylines[0], 'sp_userId', get_current_user_id() ?: 1 );
+		update_term_meta( $bylines[1], 'sp_isGuest', true );
+	}
 	$titles = array( 'The pleasure of a small beginning', 'Notes from the workbench', 'A slower kind of web', 'Making room for useful things', 'What a good question can do', 'In praise of the first draft', 'Walking without a destination', 'An unfinished field guide' );
 	foreach ( $titles as $index => $title ) {
 		$id = wp_insert_post(
@@ -45,6 +56,12 @@ if ( 'blank' !== $mode ) {
 		);
 		if ( is_wp_error( $id ) ) {
 			WP_CLI::error( $id->get_error_message() );
+		}
+		if ( $bylines ) {
+			wp_set_object_terms( $id, 0 === $index ? $bylines : array( $bylines[0] ), 'sp_credits' );
+			if ( 0 === $index ) {
+				update_post_meta( $id, 'sp_creditRoles', wp_json_encode( array( $bylines[1] => 'Guest essay' ) ) );
+			}
 		}
 		wp_set_object_terms( $id, array( (int) $category['term_id'] ), 'category' );
 		wp_set_object_terms( $id, array( (int) $tag['term_id'] ), 'post_tag' );

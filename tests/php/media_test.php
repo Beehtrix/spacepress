@@ -350,4 +350,30 @@ eq(
 	)
 );
 
+// Measure the database reads behind core's attachment metadata API on a cold object cache.
+$batch_ids = array();
+foreach ( array( 'a', 'b', 'c' ) as $name ) {
+	$id = wp_insert_attachment( array( 'post_title' => $name, 'post_mime_type' => 'text/plain' ) );
+	update_post_meta( $id, '_wp_attachment_image_alt', $name );
+	$batch_ids[] = $id;
+}
+foreach ( $batch_ids as $id ) {
+	clean_post_cache( $id );
+}
+$meta_reads = 0;
+$count_meta_reads = static function ( string $sql ) use ( &$meta_reads ): string {
+	global $wpdb;
+	if ( str_contains( $sql, "meta_key, meta_value FROM $wpdb->postmeta WHERE post_id IN (" ) ) {
+		++$meta_reads;
+	}
+	return $sql;
+};
+add_filter( 'query', $count_meta_reads );
+$batch = \SpacePress\db()->media()->getMany( $batch_ids );
+remove_filter( 'query', $count_meta_reads );
+eq( 'one metadata read serves three cold attachments', $meta_reads, 1 );
+eq( 'bulk reads preserve each attachment', array_map( static fn ( $id ) => $batch[ $id ]['alt'], $batch_ids ), array( 'a', 'b', 'c' ) );
+update_post_meta( $batch_ids[0], '_wp_attachment_image_alt', 'updated' );
+eq( 'a core write invalidates the primed attachment metadata', \SpacePress\db()->media()->getMany( $batch_ids )[ $batch_ids[0] ]['alt'], 'updated' );
+
 finish( 'media_test' );

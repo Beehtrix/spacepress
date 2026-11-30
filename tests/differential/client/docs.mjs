@@ -8,7 +8,7 @@ import { chromiumPath } from "./chromium.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const executablePath = chromiumPath();
-const [site] = process.argv.slice(2);
+const [site, fontSubset] = process.argv.slice(2);
 const browser = await chromium.launch({ executablePath });
 const out = { errors: [] };
 try {
@@ -21,6 +21,20 @@ try {
   // Home, then the docs, by clicking the way a reader would.
   await page.goto(`${site}/`, { waitUntil: "networkidle" });
   out.home = await page.textContent("h1");
+  if (fontSubset === "--font-subset") {
+    out.fontSubset = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const urls = () => performance.getEntriesByType("resource").map((r) => new URL(r.name).pathname);
+      const original = () => urls().some((url) => /\/font-test-[a-f0-9]+\.ttf$/.test(url));
+      const before = original();
+      const subset = [...document.fonts].some((face) => face.family === "ExportFont" && face.status === "loaded" && face.unicodeRange !== "U+0-10FFFF");
+      const newText = document.createTextNode("水");
+      document.querySelector("h1").append(newText);
+      await document.fonts.load("16px ExportFont", newText.data);
+      newText.remove();
+      return [subset, before, original()];
+    });
+  }
   // The router region went through core's directive pass: core/router's state.url is the page's
   // own URL from the server, as a block theme's page has it.
   out.serverUrl = await page.$eval("script[id='wp-script-module-data-@wordpress/interactivity']", (s) => JSON.parse(s.textContent).state?.["core/router"]?.url ?? null);

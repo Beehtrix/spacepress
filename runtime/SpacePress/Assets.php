@@ -45,7 +45,7 @@ final class Assets {
 	 * Intrinsic dimensions (`{width, height, format}`) for an imported asset URL, or null when
 	 * `$url` does not name a known image asset under `sp/app/assets/`.
 	 *
-	 * @return ?array{width: int, height: int, format: string}
+	 * @return ?array{width: int, height: int, format: string, variants?: array<int, string>}
 	 */
 	public static function metaForUrl( string $url ): ?array { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Preserve the existing PHP method name.
 		$plugin = Wp\Runtime::plugin();
@@ -135,6 +135,9 @@ final class Assets {
 		}
 		Wp\ThemeStyles::enqueue();
 		$plugin = Wp\Runtime::plugin();
+		/** Upper size in bytes of a stylesheet embedded in HTML. Zero always uses a link. */
+		$limit = apply_filters( 'sp_inline_stylesheet_limit', self::INLINE_LIMIT );
+		$limit = is_int( $limit ) ? max( 0, $limit ) : self::INLINE_LIMIT;
 		foreach ( $files as $file ) {
 			$handle = 'spacepress-app-' . sanitize_key( str_replace( '.', '-', $file ) );
 			if ( str_starts_with( $file, '/spacepress-styles/' ) || str_starts_with( $file, '/typedpress-styles/assets/' ) ) {
@@ -143,7 +146,7 @@ final class Assets {
 				continue;
 			}
 			$disk = null !== $plugin ? $plugin->dir . '/' . self::DIR . $file : null;
-			if ( null !== $disk && is_file( $disk ) && ( $size = @filesize( $disk ) ) !== false && $size <= self::INLINE_LIMIT ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.Found, Squiz.PHP.DisallowMultipleAssignments.FoundInControlStructure -- Keep the assignment and its test together.
+			if ( $limit > 0 && null !== $disk && is_file( $disk ) && ( $size = @filesize( $disk ) ) !== false && $size <= $limit ) { // phpcs:ignore Generic.CodeAnalysis.AssignmentInCondition.Found, Squiz.PHP.DisallowMultipleAssignments.FoundInControlStructure -- Keep the assignment and its test together.
 				$css = (string) @file_get_contents( $disk );
 				if ( stripos( $css, '@import' ) === false ) {
 					$css = self::resolve_inline_urls( $css );

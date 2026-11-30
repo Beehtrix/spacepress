@@ -5,9 +5,13 @@
 // The SpacePress app is expected to declare what the templates read: `posts` and `pages` collections
 // (title, body, excerpt, cover, seoTitle, seoDescription), `category`, `tag` and `credits`
 // taxonomies on posts, and a `widgets` global. Missing pieces read as empty.
+import { annotatePreview } from "./edit.js";
+export { getEditMeta } from "./edit.js";
 import { parseHTML } from "linkedom";
+import { shapeContentRows } from "./content-fields.js";
 
 import { connect } from "../index.js";
+import { authorProfileExpansion, entryBylines } from "./bylines.js";
 import { requestContext } from "./context.js";
 
 const API = "/wp-json/spacepress/v1";
@@ -28,7 +32,18 @@ let connection;
 // Always as an anonymous visitor: the pages this renders are public, whatever credentials the
 // server's environment holds for builds (SP_APP_PASSWORD would show drafts to everyone).
 const site = () => (connection ??= connect({ site: backendUrl(), anonymous: true }));
-const get = (path) => site().request("GET", `${API}${path}`).then((r) => r.data);
+// Only site chrome (settings, menus, media refs, widget areas) uses this helper.
+function get(path) {
+  const reads = requestContext.getStore()?.reads;
+  const pending = reads?.get(path);
+  if (pending) return pending;
+  const read = site().request("GET", `${API}${path}`).then((r) => r.data).catch((error) => {
+    reads?.delete(path);
+    throw error;
+  });
+  reads?.set(path, read);
+  return read;
+}
 const kinds = async () => (await site().describe()).kinds ?? {};
 const has = async (name) => Boolean((await kinds())[name]);
 /** The kind's slug field, or null: then an entry's id is its row id. */
@@ -50,6 +65,8 @@ const query = (q) => {
  * <PortableText> to render as is. Parsed as HTML, so nesting, void elements and entities are
  * WordPress's own.
  */
+const renderedBlocks = new WeakMap();
+export const wordpressBlockHtml = (block) => renderedBlocks.get(block);
 export function blocksFromHtml(html) {
   if (!html) return [];
   const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
@@ -66,17 +83,23 @@ export function blocksFromHtml(html) {
     const style = /^h[1-6]$/.test(tag) ? tag : tag === "blockquote" ? "blockquote" : "normal";
     blocks.push({ _type: "block", _key: String(i++), style, children: [{ _type: "span", text: node.textContent.replace(/\s+/g, " ").trim() }], _html: node.outerHTML });
   }
+  for (const block of blocks) renderedBlocks.set(block, block._html);
   return blocks;
 }
 
-const term = (t) => ({ id: String(t.id), slug: t.slug, label: t.name, ...(t.description ? { description: t.description } : {}) });
+function term(t, taxonomy) {
+  return { id: String(t.id), name: taxonomy, slug: t.slug, label: t.name,
+    ...(t.parent ? { parentId: String(t.parent) } : {}), ...(t.description ? { description: t.description } : {}),
+    children: [], locale: t.locale ?? getI18nConfig().defaultLocale, translationGroup: null };
+}
 
 /** Core's rendered HTML of each post or page, by id: blocks, shortcodes and embeds as WordPress renders them. */
 async function rendered(kind, ids) {
   const out = new Map();
   if (ids.length === 0) return out;
-  const route = (await kinds())[kind]?.route;
-  if (!route) return out;
+  const spec = (await kinds())[kind];
+  const route = spec?.route;
+  if (!route || !spec.content || spec.columns?.[spec.content]?.type === "blocks") return out;
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
     const items = await site().request("GET", `/?${new URLSearchParams({ rest_route: route, where: JSON.stringify({ id: { in: chunk } }), _fields: "id,content", per_page: "100" })}`).catch(() => []);
@@ -85,50 +108,114 @@ async function rendered(kind, ids) {
   return out;
 }
 
-function entry(kind, row, html, slugKey) {
-  const cover = row.cover && typeof row.cover === "object" ? row.cover : null;
-  const credits = Array.isArray(row.credits) ? row.credits : [];
+/** Use the attachment's full image plus smaller renditions of the same composition.
+ * SpacePress media.sizes may also include hard crops intended for different layouts. */
+function contentImage(cover) {
+  if (!cover || typeof cover !== "object") return null;
+  if (cover.src) return cover;
+  const { url, width, height } = cover;
+  const image = { id: String(cover.id), src: url, alt: cover.alt ?? "", mimeType: cover.mimeType ?? cover.mime, width: width ?? undefined, height: height ?? undefined };
+  if (!(width > 0 && height > 0)) return image;
+  const candidates = new Map([[width, url]]);
+  for (const variant of Object.values(cover.sizes ?? {})) {
+    if (!variant.url || !Number.isInteger(variant.width) || variant.width <= 0 || variant.width >= width || !(variant.height > 0)) continue;
+    // One pixel of rounding when scaling to the smaller dimensions, as WordPress allows.
+    if (Math.abs(Math.round(variant.width * height / width) - variant.height) <= 1) candidates.set(variant.width, variant.url);
+  }
+  if (candidates.size > 1) image.srcset = [...candidates].sort(([a], [b]) => a - b).map(([w, src]) => `${src} ${w}w`).join(", ");
+  return image;
+}
+
+/** Resolve native WordPress attachment IDs (or an already public URL) for template media. */
+export async function resolveMedia(value) {
+  if (!value) return null;
+  const media = typeof value === "string" ? { src: value } : value;
+  if (media.src || media.url) return { ...media, src: media.src || media.url };
+  if (!/^\d+$/.test(String(media.id ?? ""))) return null;
+  const attachment = await get(`/media/${media.id}`).catch((error) => {
+    if (error.status === 404 || error.status === 403 || error.status === 401) return null;
+    throw error;
+  });
+  if (!attachment) return null;
+  return { ...media, ...contentImage(attachment), mimeType: media.mimeType ?? attachment.mimeType ?? attachment.mime };
+}
+
+function entry(kind, row, html, taxonomies) {
+  const slugKey = kind?.slug;
+  const { _rev, __html, ...fields } = row;
   return {
     id: String((slugKey ? row[slugKey] : null) ?? row.id),
     data: {
+      ...fields,
       id: String(row.id),
+      slug: slugKey ? row[slugKey] ?? null : null,
+      createdAt: new Date(row.createdAt ?? row.publishedAt ?? row.updatedAt),
       title: row.title ?? "",
-      content: blocksFromHtml(html ?? ""),
+      content: Array.isArray(row.content) ? row.content : kind?.content && Array.isArray(row[kind.content]) ? row[kind.content] : blocksFromHtml(html ?? ""),
       excerpt: row.excerpt ?? "",
-      featured_image: cover ? { id: String(cover.id), src: cover.url, alt: cover.alt ?? "", width: cover.width ?? undefined, height: cover.height ?? undefined } : null,
+      featured_image: row.featured_image ?? contentImage(row.cover),
       publishedAt: row.publishedAt ? new Date(row.publishedAt) : null,
       updatedAt: new Date(row.updatedAt ?? row.publishedAt ?? Date.now()),
       seoTitle: row.seoTitle ?? "",
       seoDescription: row.seoDescription ?? "",
-      terms: { tag: (row.tag ?? []).filter((t) => typeof t === "object").map(term), category: (row.category ?? []).filter((t) => typeof t === "object").map(term) },
-      bylines: credits.filter((c) => typeof c === "object").map((c) => ({ byline: { displayName: c.name }, roleLabel: c.role ?? null })),
+      terms: Object.fromEntries(taxonomies.map((name) => [name, (row[name] ?? []).filter((t) => t && typeof t === "object").map((t) => term(t, name))])),
+      ...entryBylines(row, getI18nConfig().defaultLocale, kind?.relations?.authorId?.collection === "authors" ? row.authorId : null),
     },
-    edit: { title: {}, excerpt: {}, content: {}, featured_image: {} },
+    edit: {},
   };
+}
+
+function taxonomyFields(all, kind) {
+  return Object.entries(all[kind]?.relations ?? {}).filter(([, rel]) => all[rel.collection]?.taxonomy).map(([field]) => field);
+}
+
+function collectionFilter(column, value) {
+  // EmDash exposes checkbox values as "1" and "0". WordPress filters use JSON booleans.
+  const scalar = item => {
+    if (column.type !== "boolean") return item;
+    if (item === "1") return true;
+    if (item === "0") return false;
+    return item;
+  };
+  if (Array.isArray(value)) return { in: value.map(scalar) };
+  if (typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([op, operand]) => [op, Array.isArray(operand) ? operand.map(scalar) : scalar(operand)]));
+  }
+  return scalar(value);
 }
 
 async function withOf(kind) {
   const all = await kinds();
   const columns = all[kind]?.columns ?? {};
-  const w = {};
-  for (const name of ["cover", "category", "tag", "credits"]) if (columns[name]) w[name] = true;
+  const w = authorProfileExpansion(all[kind], all);
+  for (const name of ["cover", "category", "tag", "credits", ...taxonomyFields(all, kind)]) if (columns[name]) w[name] = true;
   return w;
 }
 
 async function rows(kind, q) {
   const page = await site().request("GET", `${API}/${kind}${query({ ...q, with: await withOf(kind) })}`);
-  return { rows: page.data ?? [], cursor: page.cursor ?? null };
+  return { rows: page.data ?? [], cursor: page.cursor ?? null, total: page.total };
 }
 
-async function entries(kind, list) {
-  const [html, slugKey] = await Promise.all([rendered(kind, list.map((r) => r.id)), slugField(kind)]);
-  return list.map((row) => entry(kind, row, html.get(row.id), slugKey));
+function shapeFields(spec, list) {
+  return shapeContentRows(list, spec?.columns, ids => get(`/media?include=${ids.join(",")}&limit=${ids.length}`), contentImage);
+}
+
+async function entries(kind, list, renderBodies) {
+  const all = await kinds();
+  const spec = all[kind];
+  const [html, shaped] = await Promise.all([
+    renderBodies ? rendered(kind, list.map((r) => r.id)) : new Map(),
+    shapeFields(spec, list),
+  ]);
+  const taxonomies = [...new Set(["tag", "category", ...taxonomyFields(all, kind)])];
+  return shaped.map((row) => entry(spec, row, html.get(row.id), taxonomies));
 }
 
 /** A month (`2026-03`) as a publishedAt range. */
 function monthRange(month) {
   const m = /^(\d{4})-(\d{2})$/.exec(month ?? "");
-  if (!m) return null;
+  if (!m || Number(m[2]) < 1 || Number(m[2]) > 12) return null;
   const start = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 1));
   const end = new Date(Date.UTC(Number(m[1]), Number(m[2]), 1));
   return { publishedAt: { gte: start.toISOString(), lt: end.toISOString() } };
@@ -142,34 +229,80 @@ const and = (...parts) => {
 // ------------------------------------------------------------------------------------------------
 // Collections
 
+const fieldName = (name) => ({ published_at: "publishedAt", created_at: "createdAt", updated_at: "updatedAt" })[name] ?? name;
+
 export async function getEmDashCollection(collection, options = {}) {
-  const limit = options.limit ?? 20;
-  // The API takes offsets of at most nine digits; any other cursor is the first page.
-  const offset = /^\d{1,9}$/.test(String(options.cursor ?? "")) ? Number(options.cursor) : 0;
+  const all = await kinds();
+  const spec = all[collection];
+  const bounded = Number.isSafeInteger(options.limit) && options.limit > 0;
+  const empty = { entries: [], total: 0, hasMore: bounded ? false : undefined, cacheHint: noCache };
+  if (!spec?.columns || (options.status && options.status !== "published")) return empty;
+  // Older adapter cursors are decimal offsets. Keep existing archive URLs readable.
+  const start = options.cursor === undefined ? options.offset : options.cursor;
+  const offset = /^\d{1,9}$/.test(String(start ?? "")) ? Number(start) : 0;
   const filters = [];
-  for (const [taxonomy, slug] of Object.entries(options.where ?? {})) {
-    if (!slug) continue;
-    if (!(await kinds())[collection]?.columns?.[taxonomy]) return { entries: [], total: 0, cacheHint: noCache, nextCursor: undefined };
-    filters.push({ [taxonomy]: { slug: String(slug) } });
+  for (const [key, value] of Object.entries(options.where ?? {})) {
+    if (value == null) continue;
+    const name = key === "byline" ? "credits" : fieldName(key);
+    if (!Object.hasOwn(spec.columns, name)) return empty;
+    const filter = collectionFilter(spec.columns[name], value);
+    const related = spec.relations?.[name];
+    filters.push({ [name]: related && all[related.collection]?.taxonomy ? { slug: filter } : filter });
   }
   const month = requestContext.getStore()?.month;
-  const where = and(...filters, month ? monthRange(month) : null);
-  const page = await rows(collection, { where, orderBy: "-publishedAt,-id", limit: limit + 1, offset });
-  const more = page.rows.length > limit;
-  const list = await entries(collection, page.rows.slice(0, limit));
-  return { entries: list, total: offset + list.length, cacheHint: noCache, nextCursor: more ? String(offset + limit) : undefined };
+  const where = and(spec.columns.status ? { status: "published" } : null, ...filters, month ? monthRange(month) : null);
+  const order = Object.entries(options.orderBy ?? { created_at: "desc" })
+    .map(([field, direction]) => `${direction === "desc" ? "-" : ""}${fieldName(field)}`);
+  if (!order.some((key) => key === "id" || key === "-id")) order.push("-id");
+
+  const found = [];
+  const supplied = typeof options.cursor === "string" && options.cursor.length <= 512 && /^[A-Za-z0-9_-]+$/.test(options.cursor) && !/^\d+$/.test(options.cursor)
+    ? options.cursor : undefined;
+  let cursor = supplied, total;
+  do {
+    const limit = bounded ? Math.min(100, options.limit - found.length) : 100;
+    const pageQuery = { where, orderBy: order.join(","), limit, locale: options.locale };
+    let page;
+    try {
+      page = await rows(collection, { ...pageQuery, ...(cursor ? { cursor } : { offset }) });
+    } catch (error) {
+      if (!supplied || cursor !== supplied || found.length || error.code !== "invalid_query" || error.pointer !== "/cursor") throw error;
+      page = await rows(collection, pageQuery);
+    }
+    found.push(...page.rows);
+    total = page.total;
+    if (page.cursor && (page.cursor === cursor || !page.rows.length)) throw new Error("SpacePress collection cursor did not advance");
+    cursor = page.cursor;
+  } while (cursor && (!bounded || found.length < options.limit));
+  return { entries: await entries(collection, found, options.rendered !== false), total: total ?? (offset + found.length),
+    hasMore: bounded ? Boolean(cursor) : undefined, nextCursor: cursor ?? undefined, cacheHint: noCache };
 }
 
-export async function getEmDashEntry(collection, slug) {
+export async function getEmDashEntry(collection, slug, options = {}) {
   const preview = requestContext.getStore()?.preview;
-  const field = await slugField(collection);
-  const match = field ? { [field]: slug } : /^\d+$/.test(slug) ? { id: Number(slug) } : null;
-  const { rows: found } = match ? await rows(collection, { where: match, limit: 1 }) : { rows: [] };
-  let row = found[0];
-  if (!row && preview) row = await previewed(collection, slug, preview);
-  if (!row) return { entry: null, cacheHint: noCache };
-  const html = row.__html !== undefined ? new Map([[row.id, row.__html]]) : await rendered(collection, [row.id]);
-  return { entry: entry(collection, row, html.get(row.id), field), cacheHint: noCache };
+  const all = await kinds();
+  const field = all[collection]?.slug;
+  const key = String(slug);
+  const byId = /^\d+$/.test(key) ? { id: Number(key) } : null;
+  const published = all[collection]?.columns?.status ? { status: "published" } : undefined;
+  const match = field ? { [field]: key } : byId;
+  const staged = preview ? await previewed(collection, key, preview) : null;
+  let row = staged;
+  if (!row && match) [row] = (await rows(collection, { where: and(published, match), locale: options.locale, limit: 1 })).rows;
+  if (!row && field && byId) [row] = (await rows(collection, { where: and(published, byId), locale: options.locale, limit: 1 })).rows;
+  if (!row) return { entry: null, isPreview: false, cacheHint: noCache };
+  const html = row.__html !== undefined ? row.__html : (await rendered(collection, [row.id])).get(row.id);
+  [row] = await shapeFields(all[collection], [row]);
+  const taxonomies = [...new Set(["tag", "category", ...taxonomyFields(all, collection)])];
+  const result = entry(all[collection], row, html, taxonomies);
+  if (staged) {
+    annotatePreview(result, collection);
+    if (all[collection]?.type === "post") {
+      // The read-only preview can link to the native editor. WordPress authenticates the edit.
+      requestContext.getStore().editorUrl = `${backendUrl()}/wp-admin/post.php?post=${encodeURIComponent(row.id)}&action=edit`;
+    }
+  }
+  return { entry: result, isPreview: Boolean(staged), cacheHint: noCache };
 }
 
 /** A draft through a signed preview link: SpacePress's staged-version preview, for the item the token names. */
@@ -192,20 +325,36 @@ async function previewed(collection, slug, token) {
 export async function getTermsForEntries(collection, ids, taxonomy) {
   const out = new Map();
   if (!ids.length || !(await kinds())[collection]?.columns?.[taxonomy]) return out;
-  const { rows: found } = await rows(collection, { where: { id: { in: ids.map(Number) } }, limit: ids.length });
-  for (const row of found) out.set(String(row.id), (row[taxonomy] ?? []).filter((t) => typeof t === "object").map(term));
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100).map(Number);
+    const { rows: found } = await rows(collection, { where: { id: { in: chunk } }, limit: chunk.length });
+    for (const row of found) out.set(String(row.id), (row[taxonomy] ?? []).filter((t) => t && typeof t === "object").map((t) => term(t, taxonomy)));
+  }
   return out;
 }
 
-export async function getTaxonomyTermsWithCacheHint(taxonomy) {
-  if (!(await has(taxonomy))) return { data: [], cacheHint: noCache };
-  const data = [];
-  for (let offset = 0; ; offset += 100) {
-    const page = await site().request("GET", `${API}/${taxonomy}${query({ limit: 100, offset })}`);
-    data.push(...(page.data ?? []).map(term));
-    if (!page.cursor) break;
+export async function getTaxonomyTermsWithCacheHint(taxonomy, options = {}) {
+  const spec = (await kinds())[taxonomy];
+  if (!spec) return { data: [], cacheHint: noCache };
+  const flat = [];
+  let cursor;
+  do {
+    const page = await site().request("GET", `${API}/${taxonomy}${query({ limit: 100, cursor, locale: options.locale })}`);
+    flat.push(...(page.data ?? []).map(t => {
+      const item = term(t, taxonomy);
+      if (options.includeCounts !== false && typeof t.count === "number") item.count = t.count;
+      return item;
+    }));
+    cursor = page.cursor;
+  } while (cursor);
+  if (!spec.hierarchical) return { data: flat, cacheHint: noCache };
+  const byId = new Map(flat.map(t => [t.id, t]));
+  const roots = [];
+  for (const t of flat) {
+    const parent = byId.get(t.parentId);
+    (parent ? parent.children : roots).push(t);
   }
-  return { data, cacheHint: noCache };
+  return { data: roots, cacheHint: noCache };
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -214,22 +363,48 @@ export async function getTaxonomyTermsWithCacheHint(taxonomy) {
 const mediaRef = async (id) => {
   if (!id) return undefined;
   const m = await get(`/media/${id}`).catch(() => null);
-  return m ? { mediaId: String(m.id), alt: m.alt ?? "", url: m.url } : undefined;
+  return m ? { mediaId: String(m.id), alt: m.alt ?? "", url: m.url, width: m.width ?? undefined, height: m.height ?? undefined, contentType: m.mimeType ?? m.mime } : undefined;
 };
 
 export async function getSiteSettings() {
   const s = await get("/settings");
-  const [logo, favicon] = await Promise.all([mediaRef(s.logo), mediaRef(s.icon)]);
-  return { title: s.title ?? "", tagline: s.tagline ?? "", ...(logo ? { logo } : {}), ...(favicon ? { favicon } : {}) };
+  const { globals } = await site().describe();
+  const theme = globals?.site ? await get("/site") : undefined;
+  const identity = theme?.identity ?? s;
+  const ref = async (v) => v?.url ? v : mediaRef(v?.id ?? v?.mediaId ?? v);
+  const [logo, favicon] = await Promise.all([ref(identity.logo ?? s.logo), ref(s.favicon ?? s.icon)]);
+  return { title: identity.title ?? s.title ?? "", tagline: identity.tagline ?? s.tagline ?? "", timezone: s.timezone,
+    url: s.url, social: theme?.social ?? s.social, seo: theme?.seo ?? s.seo, logo, favicon };
 }
 export const getSiteSettingsWithCacheHint = async () => ({ data: await getSiteSettings(), cacheHint: noCache });
 
-export async function getMenuWithCacheHint(name) {
-  const menus = await get("/menus").catch(() => []);
+export async function getMenu(name) {
+  const menus = await get("/menus?details=1").catch(() => []);
   const menu = (menus ?? []).find((m) => m.location === name);
-  const flat = (items) => items.flatMap((i) => [{ type: "custom", label: i.label, url: i.url ?? "#" }, ...flat(i.children ?? [])]);
-  return { data: menu ? { name, label: name, items: flat(menu.items ?? []) } : null, cacheHint: noCache };
+  const tree = (items) => items.map((i) => ({ id: i.id == null ? undefined : String(i.id), type: i.item ? "content" : "custom", label: i.label, url: i.url ?? "#",
+    target: i.target || undefined, titleAttr: i.titleAttr || undefined, cssClasses: i.cssClasses || undefined, children: tree(i.children ?? []) }));
+  return menu ? { id: menu.id == null ? undefined : String(menu.id), name, label: menu.label || name, items: tree(menu.items ?? []) } : null;
 }
+
+export const getMenuWithCacheHint = async (name) => ({ data: await getMenu(name), cacheHint: noCache });
+export const getSiteSetting = async (name) => (await getSiteSettings())[name];
+export const getTaxonomyTerms = async (taxonomy, options) => (await getTaxonomyTermsWithCacheHint(taxonomy, options)).data;
+export async function getTerm(taxonomy, slug, options) {
+  const terms = await getTaxonomyTerms(taxonomy, options);
+  for (const t of terms) {
+    if (t.slug === slug) return t;
+    terms.push(...t.children);
+  }
+  return null;
+}
+export const getEntryTerms = async (collection, id, taxonomy) => {
+  if (taxonomy) return (await getTermsForEntries(collection, [id], taxonomy)).get(String(id)) ?? [];
+  const kindsByName = await kinds();
+  const fields = taxonomyFields(kindsByName, collection);
+  return (await Promise.all(fields.map(f => getEntryTerms(collection, id, f)))).flat();
+};
+export const getEntriesByTerm = async (collection, taxonomy, slug, options = {}) =>
+  (await getEmDashCollection(collection, { where: { [taxonomy]: slug }, locale: options.locale })).entries;
 
 /** The widget areas, from the app's `widgets` global (`{ areas: [{ name, widgets }] }`). */
 export async function getWidgetAreas() {
@@ -258,10 +433,21 @@ function highlight(title, q) {
 }
 export class SearchUnavailableError extends Error {}
 export async function search(q, options = {}) {
-  const limit = options.limit ?? 10;
-  const results = await Promise.all((options.collections ?? ["posts"]).filter((c) => c === "posts" || c === "pages").map(async (c) => (await has(c)) ? (await rows(c, { search: q, limit })).rows.map((r) => ({ ...r, __kind: c })) : []));
-  const slugs = Object.fromEntries(await Promise.all(["posts", "pages"].map(async (c) => [c, await slugField(c)])));
-  return { items: results.flat().slice(0, limit).map((r) => ({ id: String(r.id), slug: String((slugs[r.__kind] ? r[slugs[r.__kind]] : null) ?? r.id), title: r.title ?? "", snippet: highlight(r.title ?? "", q) })) };
+  const all = await kinds();
+  const names = options.collections ?? Object.keys(all).filter(k => all[k]?.columns && all[k]?.content);
+  const limit = Math.min(100, Math.max(1, Math.trunc(options.limit) || 10));
+  const matches = await Promise.all([...new Set(names)].filter(name => all[name]?.columns).map(async (collection) => {
+    const spec = all[collection];
+    const found = await rows(collection, { search: q, limit, locale: options.locale, ...(spec.columns.status ? { status: "published" } : {}) });
+    const slug = spec.slug;
+    return found.rows.map(row => ({
+      collection, id: String(row.id), slug: String((slug && row[slug]) || row.id),
+      locale: row.locale ?? options.locale ?? getI18nConfig().defaultLocale,
+      title: row[spec.title ?? "title"] ?? "",
+      snippet: highlight(row[spec.title ?? "title"] ?? "", q),
+    }));
+  }));
+  return { items: matches.flat().slice(0, limit) };
 }
 
 /**
@@ -301,16 +487,41 @@ export function decodeSlug(slug) {
   }
 }
 export const getI18nConfig = () => ({ defaultLocale: env("SP_LOCALE") ?? "en" });
-export function getSeoMeta(e, options) {
-  const title = e.data.seoTitle || e.data.title;
-  const description = e.data.seoDescription || e.data.excerpt;
-  return { title, ogTitle: title, pageTitle: e.data.title, description, canonical: `${options.siteUrl}${options.path}`, ogImage: options.defaultOgImage,
-    robots: undefined, ogType: "article", publishedTime: e.data.publishedAt?.toISOString(), modifiedTime: e.data.updatedAt.toISOString(),
-    author: e.data.bylines.map((c) => c.byline.displayName).join(", ") };
-}
-export function createPublicPageContext(page) {
-  return page;
+export { createPublicPageContext, getSeoMeta, getContentSeo } from "./page.js";
+
+/** Public fragments are supplied only by the site's trusted WordPress plugins. */
+export async function pageFragments(page) {
+  if (requestContext.getStore()?.preview || !(await site().describe()).pageFragments) return {};
+  const path = "/page-fragments" + query({ path: page.path, kind: page.kind, pageType: page.pageType,
+    collection: page.content?.collection, id: page.content?.id, slug: page.content?.slug });
+  try {
+    return (await get(path)) ?? {};
+  } catch (error) {
+    if (error.status === 404) return {}; // A site running an earlier SpacePress runtime.
+    throw error;
+  }
 }
 
-/** `emdash/runtime`'s loader, for an unchanged `src/live.config.ts`: a live collection over every SpacePress kind. */
-export { spLiveLoader as emdashLoader } from "../index.js";
+/** Astro's live collection filter uses EmDash's type and id field names. */
+export function emdashLoader() {
+  return {
+    name: "emdash",
+    async loadCollection({ filter }) {
+      try {
+        if (!filter?.type) throw new Error("EmDash collection filter requires type");
+        const { entries } = await getEmDashCollection(filter.type, filter);
+        return { entries };
+      } catch (error) { return { error }; }
+    },
+    async loadEntry({ filter }) {
+      try {
+        if (!filter?.type || filter.id == null) throw new Error("EmDash entry filter requires type and id");
+        const { entry } = await getEmDashEntry(filter.type, filter.id, filter);
+        return entry ? { ...entry, cacheHint: {} } : undefined;
+      } catch (error) { return { error }; }
+    },
+  };
+}
+
+// Native links, rich-text marks, and template CTA helpers use the same allowlist.
+export { sanitizeHref } from "./href.js";

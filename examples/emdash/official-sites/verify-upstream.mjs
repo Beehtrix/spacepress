@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { templates } from './templates.mjs';
 const root = dirname(fileURLToPath(import.meta.url));
 const manifest = JSON.parse(await readFile(join(root,'upstream.json'),'utf8'));
 // Every vendored original keeps its pinned bytes.
@@ -9,9 +10,8 @@ for (const file of manifest.files) {
   const actual = createHash('sha256').update(await readFile(join(root,file.file))).digest('hex');
   if (actual !== file.sha256) throw new Error(`Pinned upstream source changed: ${file.file}`);
 }
-// And a template holds only upstream files besides its astro.config.mjs (which adds spEmdash()),
-// its own package.json (replaced by this folder's) and, for blank, the SpacePress app's spacepress.config.ts:
-// no adapter code next to the template, and no tsconfig `paths` redirecting its imports.
+// Only the Astro and SpacePress configuration files may differ from the pinned source.
+// Marketing retains its original package manifest so astro-iconset can discover its icon pack.
 const pinned = new Set(manifest.files.map(file => file.file));
 async function* walk(dir) {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -21,10 +21,10 @@ async function* walk(dir) {
 }
 const allowed = new Set(['astro.config.mjs', 'spacepress.config.ts']);
 const generated = /^(dist|node_modules|\.astro)$/;
-for (const template of ['blank', 'starter', 'blog']) {
+for (const template of templates) {
   for (const entry of await readdir(join(root, template), { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (generated.test(entry.name) || entry.name === 'seed') continue;
+      if (generated.test(entry.name)) continue;
       for await (const file of walk(join(root, template, entry.name))) {
         if (!pinned.has(file)) throw new Error(`${file} is not an upstream file: a template holds only the pinned originals`);
       }
@@ -44,4 +44,4 @@ if (!property.test(original) || !spelled.test(adapted)
   || strip(adapted).replace(spelled, '<CJK>') !== original.replace('from "emdash"','from "./host"').replace(property, '<CJK>')) {
   throw new Error('The compiled reading-time algorithm drifted from its official source.');
 }
-console.log(`Pinned source: ${manifest.files.length} original files match ${manifest.commit}; the templates hold nothing else but their astro.config.mjs.`);
+console.log(`Pinned source: ${manifest.files.length} original files match ${manifest.commit}; the local configuration files are the only exceptions.`);

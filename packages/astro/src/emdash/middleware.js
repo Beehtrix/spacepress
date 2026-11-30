@@ -5,7 +5,7 @@ import { backendUrl } from "./client.js";
 import { requestContext } from "./context.js";
 
 export async function onRequest(context, next) {
-  if (context.isPrerendered) return next();
+  if (context.isPrerendered) return requestContext.run({ reads: new Map() }, next);
   const path = context.url.pathname;
   if (path.startsWith("/_emdash/admin")) return context.redirect(`${backendUrl()}/wp-admin/`);
   if (path === "/wp-comments-post.php") {
@@ -26,7 +26,7 @@ export async function onRequest(context, next) {
   }
   const preview = context.url.searchParams.get("preview") ?? undefined;
   const month = path === "/posts" ? context.url.searchParams.get("month") ?? undefined : undefined;
-  return requestContext.run({ preview, month }, async () => {
+  return requestContext.run({ preview, month, reads: new Map() }, async () => {
     const response = await next();
     if (!preview) return response;
     const out = new Response(await response.arrayBuffer(), { status: response.status, statusText: response.statusText, headers: response.headers });

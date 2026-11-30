@@ -1,0 +1,5 @@
+---
+interface Props { value: { title: string }; blockKey: string }
+const { value, blockKey } = Astro.props;
+---
+<aside data-promo={blockKey}>{value.title}</aside>

@@ -91,7 +91,7 @@ impl Compiler<'_, '_> {
         self.host_use(HostUse::EnvRead(name), span)?;
         Ok(Out::atom(
             format!(
-                "(\\SpacePress\\Env::get({}) ?? \\SpacePress\\Js::undefined())",
+                "(\\SpacePress\\Env::get({}) ?? \\SpacePress\\JsUndefined::Value)",
                 php_str(name)
             ),
             Ty::union([Ty::Str, Ty::Undefined]),
@@ -311,6 +311,11 @@ impl Compiler<'_, '_> {
                     )));
                 }
                 if self.node_text_result(obj, prop, args)? {
+                    if prop == "digest"
+                        && let Some(hash) = self.single_hash(obj, args)?
+                    {
+                        return Ok(Some(hash));
+                    }
                     let obj = self.expr(obj)?;
                     let argv = self.javascript_args(args)?;
                     return Ok(Some(Out::atom(
@@ -367,9 +372,80 @@ impl Compiler<'_, '_> {
         ))
     }
 
+    /// Fuse only a fresh built-in Hash with exactly one update and a literal digest encoding.
+    /// Streaming, input encodings, spreads and user-defined methods keep their ordinary dispatch.
+    fn single_hash(&mut self, receiver: &Expr, digest_args: &[ArrEl]) -> Result<Option<Out>> {
+        let ExprKind::Call {
+            callee,
+            args: update_args,
+            optional: false,
+            ..
+        } = &receiver.kind
+        else {
+            return Ok(None);
+        };
+        let ExprKind::Member {
+            obj,
+            prop,
+            optional: false,
+            ..
+        } = &callee.kind
+        else {
+            return Ok(None);
+        };
+        let ExprKind::Call {
+            callee: factory,
+            args: create_args,
+            optional: false,
+            ..
+        } = &obj.kind
+        else {
+            return Ok(None);
+        };
+        let ([ArrEl::Item(algorithm)], [ArrEl::Item(data)], [ArrEl::Item(encoding)]) =
+            (create_args.as_slice(), update_args.as_slice(), digest_args)
+        else {
+            return Ok(None);
+        };
+        if prop != "update" || self.node_export(factory)? != Some((BuiltinModule::Crypto, "createHash")) {
+            return Ok(None);
+        }
+        self.host_use(HostUse::Crypto("createHash"), obj.span)?;
+        let algorithm = self.node_arg(algorithm)?;
+        let data = self.node_arg(data)?;
+        let encoding = self.node_arg(encoding)?;
+        // A failing createHash must throw before the update argument evaluates.
+        Ok(Some(Out::atom(
+            format!(
+                "\\SpacePress\\Node\\Hash::one_shot(\\SpacePress\\Node\\Crypto::digest_name({algorithm}), {data}, {encoding})"
+            ),
+            Ty::Str,
+        )))
+    }
+
+    fn node_arg(&mut self, arg: &Expr) -> Result<String> {
+        let value = if matches!(arg.kind, ExprKind::Undefined) {
+            Out::atom("\\SpacePress\\JsUndefined::Value", Ty::Dynamic)
+        } else {
+            self.expr(arg)?
+        };
+        Ok(self.finish_value(value, arg.span)?.php)
+    }
+
     /// A call of a Node built-in export, dispatched by the runtime module. A `createHmac` key
     /// read from `process.env.NAME` keeps the documented rule: trimmed, and refused when blank.
     fn node_call(&mut self, module: BuiltinModule, f: &'static str, args: &[ArrEl], span: Span) -> Result<Out> {
+        if module == BuiltinModule::ServerBytes && args.iter().all(|arg| matches!(arg, ArrEl::Item(_))) {
+            let max = if f == "xxHash32" { 2 } else { 1 };
+            if !(1..=max).contains(&args.len()) {
+                let signature = if max == 2 {
+                    "an input and optional unsigned 32-bit seed"
+                } else {
+                    "one input with default compression settings"
+                };
+                return err(span, format!("bytes.{f} takes {signature}"));
+            }
+        }
         self.host_use(HostUse::Crypto(f), span)?;
         let mut parts = Vec::new();
         for (i, arg) in args.iter().enumerate() {
@@ -383,23 +459,28 @@ impl Compiler<'_, '_> {
                         parts.push(self.finish_value(v, e.span)?.php);
                     }
                 }
-                ArrEl::Item(e) => {
-                    let v = if matches!(e.kind, ExprKind::Undefined) {
-                        Out::atom("\\SpacePress\\Js::undefined()", Ty::Dynamic)
-                    } else {
-                        self.expr(e)?
-                    };
-                    parts.push(self.finish_value(v, e.span)?.php);
-                }
+                ArrEl::Item(e) => parts.push(self.node_arg(e)?),
                 ArrEl::Spread(e) => {
                     let v = self.expr(e)?;
                     parts.push(format!("...(\\SpacePress\\Js::dynamicIterable({}))->a", v.php));
                 }
             }
         }
+        let native = match (module, f) {
+            (BuiltinModule::Crypto, "hash") => Some(("\\SpacePress\\Node\\Crypto::one_shot_hash", Ty::Dynamic)),
+            (BuiltinModule::Buffer, "isUtf8") => Some(("\\SpacePress\\Node\\Buffer::is_utf8", Ty::Bool)),
+            (BuiltinModule::Buffer, "isAscii") => Some(("\\SpacePress\\Node\\Buffer::is_ascii", Ty::Bool)),
+            _ => None,
+        };
+        if let Some((function, ty)) = native
+            && args.iter().all(|arg| matches!(arg, ArrEl::Item(_)))
+        {
+            return Ok(Out::atom(format!("{function}({})", parts.join(", ")), ty));
+        }
         let ty = match (module, f) {
             (BuiltinModule::Crypto, "randomUUID") => Ty::Str,
-            (BuiltinModule::Crypto, "timingSafeEqual") => Ty::Bool,
+            (BuiltinModule::ServerBytes, "xxHash32") => Ty::Num,
+            (BuiltinModule::Crypto, "timingSafeEqual") | (BuiltinModule::Buffer, "isUtf8" | "isAscii") => Ty::Bool,
             _ => Ty::Dynamic,
         };
         Ok(Out::atom(

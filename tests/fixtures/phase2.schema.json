@@ -183,6 +183,9 @@
             "secret": {
                 "env": "OTHER_SECRET"
             },
+            "bearerToken": {
+                "env": "RECEIVER_TOKEN"
+            },
             "events": [
                 "members.created"
             ]

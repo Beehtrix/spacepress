@@ -12,6 +12,9 @@ export function cryptoHashes() {
     allAdvertised: algorithms.every(algorithm => native.includes(algorithm)),
     hashes: algorithms.map(algorithm => hash(algorithm, "abc")),
     dashedAlias: hash("sha-256", "abc"),
+    offsetDigest: hash("sha256", new Uint8Array([255, 97, 98, 99, 255]).subarray(1, 4), "base64url"),
+    viewDigest: hash("SHA256", new DataView(new Uint8Array([255, 97, 98, 99]).buffer, 1), "base64"),
+    bufferDigest: hash("sha256", "é😀", "buffer").toString("hex"),
     initial: copy.digest("hex"),
     extended: original.update("b").digest("hex"),
     equal: timingSafeEqual(Buffer.from("ab"), new Uint8Array([97, 98])),
@@ -39,6 +42,15 @@ export function cryptoKdfVectors() {
   const empty = hkdfSync("sha256", ikm, "", "", 42);
   const noIkm = hkdfSync("sha256", "", "", "", 42);
   return [hmacResults, pbkdf2Results, [short, long, empty, noIkm].map(bytes => Buffer.from(bytes).toString("hex"))];
+}
+
+export function hashChainOrder() {
+  const seen = [];
+  const value = () => { seen.push("input"); return "abc"; };
+  try { createHash("unsupported-digest").update(value()).digest("hex"); }
+  catch { seen.push("invalid algorithm"); }
+  seen.push(createHash("sha256").update(value()).digest("base64"));
+  return seen;
 }
 
 export async function cryptoCallbacks() {

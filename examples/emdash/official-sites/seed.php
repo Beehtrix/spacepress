@@ -82,10 +82,11 @@ foreach ( $seed['taxonomies'] as $taxonomy ) {
 }
 $bylines = array();
 foreach ( $seed['bylines'] ?? array() as $byline ) {
-	$term = wp_insert_term( $byline['displayName'], 'sp_credit', array( 'slug' => $byline['slug'] ) );
+	$term = wp_insert_term( $byline['displayName'], 'sp_credits', array( 'slug' => $byline['slug'], 'description' => $byline['bio'] ?? '' ) );
 	if ( is_wp_error( $term ) ) {
 		WP_CLI::error( $term->get_error_message() );
 	}
+	update_term_meta( $term['term_id'], 'sp_isGuest', ! empty( $byline['isGuest'] ) );
 	$bylines[ $byline['id'] ] = (int) $term['term_id'];
 }
 $receipt = array();
@@ -111,11 +112,18 @@ foreach ( $seed['content'] as $collection => $entries ) {
 		foreach ( $entry['taxonomies'] ?? array() as $taxonomy => $slugs ) {
 			wp_set_object_terms( $id, $slugs, 'tag' === $taxonomy ? 'post_tag' : 'category' );
 		}
+		$credits = array();
+		$roles   = array();
 		foreach ( $entry['bylines'] ?? array() as $credit ) {
-			wp_set_object_terms( $id, array( $bylines[ $credit['byline'] ] ), 'sp_credit', true );
+			$term_id   = $bylines[ $credit['byline'] ];
+			$credits[] = $term_id;
 			if ( isset( $credit['roleLabel'] ) ) {
-				update_term_meta( $bylines[ $credit['byline'] ], 'sp_role', $credit['roleLabel'] );
+				$roles[ $term_id ] = $credit['roleLabel'];
 			}
+		}
+		if ( $credits ) {
+			wp_set_object_terms( $id, $credits, 'sp_credits' );
+			update_post_meta( $id, 'sp_creditRoles', wp_slash( wp_json_encode( (object) $roles ) ) );
 		}
 			$receipt[] = array(
 				'id'         => $id,

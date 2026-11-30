@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup as cleanupBackend, command, wp } from '../starter/local.mjs';
 import { seed } from './seed.mjs';
+import { selectedTemplates } from './templates.mjs';
+import { siteConfig } from './site-config.mjs';
 const execute = promisify(execFile);
 export const root = dirname(fileURLToPath(import.meta.url));
 export const repository = resolve(root, '../../..');
@@ -21,10 +23,16 @@ export async function freePort() {
   return address.port;
 }
 export async function makeProject(mode) {
-  if (!['blank','starter','blog'].includes(mode)) throw new Error('Unknown official source template.');
+  selectedTemplates([mode]);
   const project = await mkdtemp(join(tmpdir(), `spacepress-official-${mode}-`));
-  await cp(join(root, ...(mode === 'blank' ? ['blank','spacepress.config.ts'] : ['spacepress.config.ts'])), join(project, 'spacepress.config.ts'));
-  if (mode !== 'blank') await cp(join(root, 'sp'), join(project, 'sp'), { recursive: true });
+  const config = join(project, 'spacepress.config.ts');
+  if (mode === 'marketing' || mode === 'portfolio') {
+    const seed = JSON.parse(await readFile(join(root, mode, 'seed/seed.json'), 'utf8'));
+    await writeFile(config, siteConfig(mode, seed));
+  } else {
+    await cp(join(root, mode === 'blank' ? 'blank/spacepress.config.ts' : 'spacepress.config.ts'), config);
+    if (mode !== 'blank') await cp(join(root, 'sp'), join(project, 'sp'), { recursive: true });
+  }
   await writeFile(join(project, 'official-owner.json'), JSON.stringify({ project, mode, kind: 'spacepress-official-source' }));
   return project;
 }
@@ -121,7 +129,7 @@ export async function cleanup(project) {
 }
 export async function launch() {
   const [mode, action, project] = process.argv.slice(2);
-  if (!['blank','starter','blog'].includes(mode)) throw new Error('Usage: node run.mjs <blank|starter|blog> [cleanup <owned-project>]');
+  selectedTemplates([mode]);
   if (action === 'cleanup' && project) { console.log(JSON.stringify(await cleanup(await realpath(project)),null,2)); return; }
   if (action) throw new Error('Unknown action.');
   const owned = await makeProject(mode);

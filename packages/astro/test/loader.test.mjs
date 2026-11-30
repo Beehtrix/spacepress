@@ -253,6 +253,31 @@ test("the next build pulls only the pages that changed, and only their changed e
   await api("PATCH", `/notes/${notes[1].id}`, { status: "published" });
 });
 
+test("a data-only build skips WordPress rendering and can switch modes in the same store", async () => {
+  const rec = recording();
+  const options = { site: site.url, fetch: rec.fetch, where: { rank: 1 } };
+  const ctx = context("notes");
+  const full = spLoader("notes", options);
+  const cards = spLoader("notes", { ...options, rendered: "never" });
+  const entry = () => ctx.state.entries.get("note-1");
+  const renders = () => rec.calls.filter((c) => c.path.startsWith("/?")).length;
+
+  await full.load(ctx);
+  assert.match(entry().rendered.html, /Body of note/);
+  rec.calls.length = 0;
+  await cards.load(ctx);
+  assert.equal(entry().rendered, undefined, "drop a previously cached body");
+  await api("PATCH", `/notes/${entry().data.id}`, { summary: "Card changed" });
+  await cards.load(ctx);
+  assert.equal(entry().data.summary, "Card changed");
+  assert.equal(renders(), 0);
+  await full.load(ctx);
+  assert.match(entry().rendered.html, /Body of note/);
+  assert.equal(renders(), 1);
+  await full.load(ctx);
+  assert.equal(renders(), 1, "unchanged entries still use page tokens");
+});
+
 test("an editor's credentials read drafts and editor-only fields when asked", async () => {
   const ctx = context("notes");
   await spLoader("notes", { site: site.url, appPassword: site.users.ed.appPassword, drafts: true }).load(ctx);
@@ -306,6 +331,32 @@ test("a kind is named by its client key or its storage name; tags and events use
   const other = (await spLiveLoader("fieldNotes", { site: site.url }).loadCollection({ filter: { where: { site: "b" } } })).entries[0];
   assert.equal(await live.loadEntry({ filter: { id: other.id } }), undefined, "the loader's where holds for an entry too");
   assert.equal((await live.loadEntry({ filter: { id: list.entries[0].id, site: "a" } })).id, list.entries[0].id, "id and fields together");
+});
+
+test("generated entry types and validation follow nested relation projections and field access", async () => {
+  const [note] = await api("GET", "/notes?where=" + encodeURIComponent(JSON.stringify({ slug: "note-1" })));
+  await api("POST", "/field_notes", { title: "Linked", site: "c", note: note.id });
+  const loader = spLoader("fieldNotes", { site: site.url, where: { site: "c" }, with: {
+    note: { columns: { summary: false }, with: { observations: { columns: { site: true } } } },
+  } });
+  const { schema, types } = await loader.createSchema();
+  const ctx = context("fieldNotes");
+  await loader.load(ctx);
+  const row = ctx.state.entries.get("linked").data;
+  const linked = schema.parse(row).note;
+  assert.equal(linked.title, "Note 1");
+  assert.equal(linked.cover, note.cover);
+  assert.equal(Object.hasOwn(linked, "memo"), false);
+  assert.deepEqual(linked.observations, [{ site: "c" }]);
+  assert.match(types, /note: \{/);
+  assert.match(types, /cover: number \| null;/);
+  assert.match(types, /memo\?: string \| null;/);
+  assert.match(types, /observations: \{\s+site: string;\s+\[key: string\]: unknown;\s+\}\[\]/);
+  assert.doesNotMatch(types, /summary:/);
+  assert.throws(() => schema.parse({ ...row, note: { ...row.note, observations: [{ site: 4 }] } }), /site/);
+  assert.equal(schema.parse({ ...row, note: null }).note, null);
+  const plain = await spLoader("fieldNotes", { site: site.url, with: { note: false } }).createSchema();
+  assert.match(plain.types, /note: number \| null;/);
 });
 
 test("a live collection reads at request time and tags entries for the cache", async () => {

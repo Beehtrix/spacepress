@@ -1,0 +1,23 @@
+---
+import { getLiveCollection, getLiveEntry } from 'astro:content';
+import { createPublicPageContext } from 'emdash/page';
+import { getSeoMeta } from 'emdash/seo';
+import { Blocks, EmDashHead, EmDashBodyStart, EmDashBodyEnd, PortableText } from 'emdash/ui';
+const { entries } = await getLiveCollection('_emdash', { type: 'posts', orderBy: { title: 'asc' }, limit: 1 });
+const { entry } = await getLiveEntry('_emdash', { type: 'posts', id: 'first-light' });
+if (!entry || !entries?.length) throw new Error('missing live entries');
+const meta = getSeoMeta(entry, { siteTitle: 'Journal', siteUrl: Astro.url.origin, path: Astro.url.pathname });
+const page = createPublicPageContext({ Astro, kind: 'content', title: meta.title, pageTitle: meta.ogTitle,
+  siteName: 'Journal', canonical: meta.canonical, content: {collection: 'posts', id: entry.data.id, slug: entry.id} });
+const blocks = [
+  { _type: 'block', _key: 'heading', style: 'h3', children: [{_type:'span', _key: 'a', marks:['strong'], text:'Tending roses'}], markDefs: [] },
+  { _type: 'code', _key: 'code', language: 'js', code: 'const price = 2;' },
+  { _type: 'block', _key: 'ordinary', _html: '<b id="untrusted">raw HTML</b>', style: 'normal',
+    children: [{_type:'span', _key: 'b', marks:[], text:'Escaped ordinary data'}], markDefs: [] },
+];
+---
+<!DOCTYPE html><html><head><EmDashHead page={page} /></head><body><EmDashBodyStart page={page} />
+<h1>{entries[0].data.title}</h1>
+<PortableText value={blocks} />
+<Blocks value={[{ _type: 'promo', _key: 'sale', _version: 1, title: 'Weekend seed sale' }]} components={{promo: (await import('../Promo.astro')).default}} />
+<EmDashBodyEnd page={page} /></body></html>

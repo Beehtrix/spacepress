@@ -1,5 +1,22 @@
 ---
-interface Props { value?: { _html?: string; children?: { text?: string }[] }[] }
-const { value = [] } = Astro.props;
+import { PortableText, mergeComponents } from 'astro-portabletext';
+import type { PortableTextProps } from 'astro-portabletext/types';
+import { emdashComponents } from './portable/components.js';
+import { wordpressBlockHtml } from './client.js';
+interface Props { value?: any; components?: PortableTextProps['components'] }
+const { value, components } = Astro.props;
+const renderers = components ? mergeComponents(emdashComponents, components) : emdashComponents;
+// WordPress has already rendered its blocks, including its plugin blocks and shortcodes.
+// Keep adjacent Portable Text nodes together so their list nesting and inline marks survive.
+const runs: ({ html: string } | { blocks: any[] })[] = [];
+for (const block of Array.isArray(value) ? value : value ? [value] : []) {
+  const html = wordpressBlockHtml(block);
+  if (html !== undefined) runs.push({ html });
+  else {
+    const previous = runs.at(-1);
+    if (previous && 'blocks' in previous) previous.blocks.push(block);
+    else runs.push({ blocks: [block] });
+  }
+}
 ---
-{value.map(block => block._html ? <Fragment set:html={block._html} /> : <p>{block.children?.map(child => child.text ?? '').join('')}</p>)}
+{runs.map(run => 'html' in run ? <Fragment set:html={run.html} /> : <PortableText value={run.blocks} components={renderers} />)}

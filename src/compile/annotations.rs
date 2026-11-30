@@ -151,7 +151,14 @@ impl Compiler<'_, '_> {
                 if let Some(imported) = self.sp_type_import(module, name).as_deref().filter(|imported| {
                     matches!(
                         *imported,
-                        "User" | "Role" | "HookCtx" | "AccessCtx" | "ValidateCtx" | "RouteRequest" | "RouteResponse"
+                        "User"
+                            | "Role"
+                            | "HookCtx"
+                            | "AccessCtx"
+                            | "ValidateCtx"
+                            | "RouteRequest"
+                            | "RouteResponse"
+                            | "MoneyFormat"
                     )
                 }) {
                     let data = match args.as_slice() {
@@ -168,6 +175,7 @@ impl Compiler<'_, '_> {
                         "HookCtx" => Some(types::hook_ctx_with(data.unwrap_or_else(any_data))),
                         "AccessCtx" => Some(types::access_ctx(data.unwrap_or_else(any_data))),
                         "ValidateCtx" if data.is_none() => Some(types::data_ctx(any_data())),
+                        "MoneyFormat" if data.is_none() => Some(types::money_format()),
                         "RouteRequest" if data.is_none() => Some(types::route_request()),
                         "RouteResponse" if data.is_none() => Some(types::route_response()),
                         _ => None,

@@ -11,7 +11,13 @@ declare(strict_types=1);
 
 require __DIR__ . '/wp.php';
 
-$site = wpSite( 'modern-assets', array( 'wpContent' => $argv[1] ) );
+$site = wpSite(
+	'modern-assets',
+	array(
+		'wpContent' => $argv[1],
+		'muPlugins' => array( 'css-limit' => '<?php if ( isset( $_GET["external-css"] ) ) { add_filter( "sp_inline_stylesheet_limit", "__return_zero" ); }' ),
+	)
+);
 $site->startServer();
 $url = $site->url();
 
@@ -36,6 +42,10 @@ $page = fetchUrl( "$url/" );
 $html = new DOMDocument();
 $html->loadHTML( $page['body'], LIBXML_NOERROR | LIBXML_NOWARNING );
 $xpath = new DOMXPath( $html );
+$external_page = new DOMDocument();
+$external_page->loadHTML( fetchUrl( "$url/?external-css=1" )['body'], LIBXML_NOERROR | LIBXML_NOWARNING );
+$external_xpath = new DOMXPath( $external_page );
+
 
 $inlineStyles = array();
 foreach ( $xpath->query( '//style[starts-with(@id, "spacepress-app-")]' ) as $s ) {
@@ -58,6 +68,7 @@ foreach ( $xpath->query( '//link[@rel="preload"]' ) as $p ) {
 		'as'            => $p->getAttribute( 'as' ),
 		'type'          => $p->getAttribute( 'type' ),
 		'crossorigin'   => $p->getAttribute( 'crossorigin' ),
+		'srcset'        => $p->getAttribute( 'imagesrcset' ),
 		'fetchpriority' => $p->getAttribute( 'fetchpriority' ),
 		'file'          => basename( (string) parse_url( $p->getAttribute( 'href' ), PHP_URL_PATH ) ),
 		'status'        => fetchUrl( (string) $p->getAttribute( 'href' ) )['status'],
@@ -69,6 +80,7 @@ foreach ( $xpath->query( '//img' ) as $img ) {
 	$src                                   = (string) $img->getAttribute( 'src' );
 	$imgs[ $img->getAttribute( 'class' ) ] = array(
 		'src'           => $src,
+		'srcset'        => $img->getAttribute( 'srcset' ),
 		'width'         => $img->getAttribute( 'width' ),
 		'height'        => $img->getAttribute( 'height' ),
 		'loading'       => $img->getAttribute( 'loading' ),
@@ -117,9 +129,11 @@ foreach ( $xpath->query( '//meta[@property="og:image"]' ) as $og ) {
 echo json_encode(
 	array(
 		'status'             => $page['status'],
+		'forcedExternal'     => $external_xpath->query( '//link[starts-with(@id, "spacepress-app-small-")]' )->length,
 		'inlineStyles'       => $inlineStyles,
 		'externalStyles'     => $externalStyles,
 		'preloads'           => $preloads,
+		'variantStatus'      => fetchUrl( explode( ' ', $imgs['priority-img']['srcset'] )[0] )['status'],
 		'imgs'               => $imgs,
 		'raw'                => $rawNode instanceof DOMElement ? $rawNode->getAttribute( 'data-raw' ) : null,
 		'cssUrlStatus'       => '' !== $cssUrlHref ? fetchUrl( $cssUrlHref )['status'] : 0,

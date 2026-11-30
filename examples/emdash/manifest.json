@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "inventoryVersion": "2026-11-03.2",
+  "inventoryVersion": "2026-11-29.1",
   "auditedAt": "2026-11-03",
   "upstream": {
     "repository": "emdash-cms/emdash",
@@ -16,7 +16,7 @@
   "firstBaseline": "ec9bcb79bb23bce0a0d9d97643e504c77cae61e5",
   "qualification": {
     "status": "partial",
-    "meaning": "Source audit complete. Recorded native application and browser runs prove explicitly listed subsets on WordPress Studio/SQLite, including final plugin acceptance without a destructive restart override. Source entries, providers and broader upstream contracts are not promoted by a passing owner suite.",
+    "meaning": "The pinned source inventory and historical Studio runs are supplemented by behavior-specific WordPress-on-SQLite execution. Each run identifies its revision, entry point and scope. External services require their own evidence.",
     "statusDefinitions": {
       "pending": "Required implementation/proof not observed by this audit.",
       "proven": "Real executed acceptance with explicit behavior, command, revision, result and cleanup evidence.",
@@ -24,7 +24,7 @@
       "partial": "Recorded execution proves a named subset; the full mapped upstream contract remains outstanding."
     },
     "promotionRule": "Attach behavior-specific native execution evidence, command, head/runtime identity and cleanup receipt. A passing sibling suite is not proof of every behavior mapped to its owner; record partial results separately.",
-    "executionRecordedAt": "2026-11-03"
+    "executionRecordedAt": "2026-11-29"
   },
   "counts": {
     "templates": 9,
@@ -42,7 +42,8 @@
       "npm --prefix examples/emdash exec -- playwright install chromium",
       "Native WordPress Studio 2.2.0 downloads/runtime available",
       "Rust toolchain for the default cargo build --locked, or a matching existing binary supplied with SP_BIN",
-      "npm --prefix examples/emdash/official-sites ci --ignore-scripts when selecting official-source; the runner performs this automatically"
+      "npm --prefix examples/emdash/official-sites ci --ignore-scripts when selecting official-source; the runner performs this automatically",
+      "The optional native-blog suite also requires PHP with SQLite, cURL, DOM, SimpleXML and Zip, the pinned WordPress test downloads, and Chromium."
     ],
     "cwd": "repository root",
     "commands": {
@@ -72,9 +73,10 @@
         "availability": "present",
         "status": "proven",
         "evidence": [
-          "publishing"
+          "publishing",
+          "native-blog"
         ],
-        "scope": "Only executedRuns.publishing.scope is qualified; this suite result does not promote every mapped upstream behavior."
+        "scope": "The Studio suite covers native editing and publication. The separately selectable native-blog suite covers WXR transfer, cursor stability, previews, SEO, credits, shared widgets and page widths."
       },
       "marketing": {
         "command": "SP_BIN=\"$PWD/target/debug/spacepress\" node --test examples/emdash/marketing/acceptance.test.mjs",
@@ -131,10 +133,22 @@
         "testPath": "examples/emdash/official-sites/acceptance.test.mjs",
         "availability": "present",
         "status": "proven",
-        "scope": "Original pinned blank/starter/blog Astro sources against compiled SpacePress/native WordPress, including the official reading-time helper as compiled PHP. Full source acceptance is separate from earlier PHP frontend counterparts; provider and inline-editor gaps remain.",
+        "scope": "The pinned blank, starter, blog, marketing and portfolio Astro frontends run with native WordPress backends. The execution records identify the behaviors verified for each template.",
         "evidence": [
-          "official-source"
+          "official-source",
+          "official-marketing",
+          "official-portfolio"
         ]
+      },
+      "native-blog": {
+        "command": "node examples/emdash/test.mjs native-blog",
+        "testPath": "examples/emdash/blog/native-blog.test.mjs",
+        "availability": "present",
+        "status": "proven",
+        "evidence": [
+          "native-blog"
+        ],
+        "scope": "Public WordPress blog, shared widgets, selectable page widths, signed staged preview, keyset archive, SEO and two-site WXR import."
       }
     },
     "lifecycleCommand": "SP_BIN=\"$PWD/target/debug/spacepress\" node --test scripts/dev/acceptance.test.mjs",
@@ -169,7 +183,7 @@
       "selectionExample": "node examples/emdash/test.mjs marketing portfolio",
       "optionalLifecycle": "node examples/emdash/test.mjs lifecycle",
       "build": "Runs cargo build --locked unless SP_BIN selects an existing matching binary.",
-      "execution": "Sequential; each suite owns its disposable Studio resources.",
+      "execution": "Sequential; Studio suites own their Studio resources, and native-blog owns ephemeral WordPress-on-SQLite sites.",
       "lastCombinedResult": "All eight default suites passed on the integrated compiler. The combined run used Astro 7.3.2 and Zod 4.3.6 installed before the dependency patch. All four original-source application tests then passed again on patched Astro 7.4.5/Zod 4.6.7; their source bytes and compiler binary were unchanged.",
       "receipt": "spacepress-emdash-suite-kuMcTd/results.json",
       "binarySha256": "121d4b310cbfa5057e28177339ea6ebb42f94f805c99168a06a1e736c97da467",
@@ -182,7 +196,8 @@
       "previousTargetedBinarySha256": "b70f243e5c4af45ddf4eacd6da162d03b922d4edeb007adb805fce0d2d773fe7",
       "finalTargetedReceipt": "spacepress-emdash-suite-Pfve5p/results.json",
       "finalTargetedBinarySha256": "121d4b310cbfa5057e28177339ea6ebb42f94f805c99168a06a1e736c97da467",
-      "finalTargetedScope": "Original-source applications on patched frontend dependencies; prior native suites retain their exact integrated receipt."
+      "finalTargetedScope": "Original-source applications on patched frontend dependencies; prior native suites retain their exact integrated receipt.",
+      "optionalNativeBlog": "node examples/emdash/test.mjs native-blog"
     },
     "executedRuns": {
       "publishing": {
@@ -498,6 +513,184 @@
           "astro": "7.4.5",
           "zod": "4.6.7"
         }
+      },
+      "native-blog": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "SpacePress compiled blog, WordPress 7.1, SCF, SQLite, WordPress Importer 0.9.5, WP-CLI 2.12.0 and headless Chromium.",
+        "command": "node examples/emdash/test.mjs native-blog",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351 plus the blog, publication theme and tests shipped with this inventory update.",
+        "binarySha256": "bb5437880d2df85bb8a43aa585f14ee9a7633d55d70d9ecc4cbfdf642f7f1074",
+        "scope": [
+          "Native blog archive: follow the opaque next link across equal dates after adding a newer post. The combined card URLs exactly match the original records in order, and the last page has no continuation.",
+          "Public SEO: canonical, Open Graph, parsed BlogPosting, robots.txt and WordPress sitemap index and post map. Protected and draft posts stay out of the map. A native slug change redirects to the new canonical route.",
+          "Signed per-item preview renders the staged title and Gutenberg body in the public theme. A plain or invalid-token request still renders live content.",
+          "Create two guest credits and assign both to the same post. Both names appear in the live byline, and the collection API returns both term IDs.",
+          "Save and change a native block widget over WordPress REST. The archive and article render the same edit from the named sidebar.",
+          "Save Default and Full Width through native REST/SCF. Chromium measures the wider article box with the same Gutenberg content.",
+          "WordPress exports WXR from a real source. WP-CLI imports it into a second WordPress site with occupied IDs and an explicit author mapping. The target serves Gutenberg HTML, approved comments, term archive, SEO postmeta, a remapped SCF cover, and byte-identical media from its own upload URL."
+        ],
+        "cleanup": "Both WordPress harness sites and the compiled example project are disposable. The suite closes its independent browser and removes its owned sites and project.",
+        "result": "One source-to-destination acceptance test passed, including 19 source assertions, 10 destination assertions and a Chromium layout comparison.",
+        "runnerReceipt": "spacepress-emdash-suite-n0grIk/results.json"
+      },
+      "wp-runtimeschema": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh runtimeschema",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "610 corpus cases and 153 WordPress assertions passed.",
+        "scope": [
+          "Runtime-created collections and fields accept persisted content; schema read/propose/apply Abilities enforce administrator access, schema version and credential policies."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-staged": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh staged",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "295 passed, 0 failed.",
+        "scope": [
+          "Stage, compare, discard, promote, scheduled promote, optimistic _rev conflicts, held and expired edit locks, signed public previews, field masks, token expiry and invalidation."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-locales": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh locales",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "82 passed, 0 failed.",
+        "scope": [
+          "Native locale reads, translations, synchronized and localized fields, related rows, default and explicit locale queries, and hidden-translation write rules."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-search-searchable": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh search searchable",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "84 search and 32 searchable-field assertions passed.",
+        "scope": [
+          "SQLite word-prefix search over an index of readable fields, native core and SpacePress queries, filtered counts, searchable fields and update/reindex behavior."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-media-files": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh media files",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "26 media and 41 file assertions passed.",
+        "scope": [
+          "Uploaded bytes, focal-point edits, regenerated image pixels and attachment metadata. Private file owner access, signed-byte downloads, expiry and rejection for other viewers."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-sync": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh sync",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "119 passed, 0 failed.",
+        "scope": [
+          "Markdown persistence, revision and ID handling, and same-line edit conflicts in the sync merge implementation."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-trash": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh trash",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "44 passed, 0 failed.",
+        "scope": [
+          "Native trash and restoration hooks and their visibility, history and notification effects."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-webhooks": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh webhooks",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "31 passed, 0 failed.",
+        "scope": [
+          "Native webhook signature formats and rejection of invalid signatures. Earlier plugin evidence records actual loopback Bearer/HMAC delivery and retry."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-identity-callback": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh identity_callback",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "8 passed, 0 failed.",
+        "scope": [
+          "Local OAuth start, callback session and return path for the Spacefast and generic provider using the fixture transport. External identity services were outside this run."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "wp-mail": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "runtime": "WordPress 7.1 with the pinned platform plugins, PHP 8.5 and SQLite in a separate disposable harness site per suite.",
+        "command": "tests/php/run.sh mail",
+        "revision": "bc95f5cd58352a634fd1ad8f27e82fd308fcc351",
+        "result": "18 passed, 0 failed.",
+        "scope": [
+          "Native mail queue, rollback, retry, host transport and wp_mail handoff. The transport and wp_mail captures are local."
+        ],
+        "cleanup": "tests/php/wp.php removed each owned site after the run."
+      },
+      "official-marketing": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "revision": "9a4373d53e601e19b92dd38be9e34e6d7bd6ef2a",
+        "runtime": "Pinned Astro Node frontend on Node 22.23.4, native WordPress Studio and headless Chromium.",
+        "command": "OFFICIAL_TEMPLATE=marketing SP_BIN=\"$PWD/target/debug/spacepress\" node --test examples/emdash/official-sites/acceptance.test.mjs",
+        "artifact": "spacepress-official-full-app-pWDChY",
+        "scope": [
+          "Navigate the pinned template, check canonical URLs and menu locations, load native attachments, and read the pricing and contact pages.",
+          "Publish a change to the native hero block and read the new headline in Chromium."
+        ],
+        "files": [
+          "results.json",
+          "marketing-desktop.png",
+          "marketing-mobile.png",
+          "marketing-cleanup.json"
+        ],
+        "result": "The template subtest and its enclosing suite passed. The cleanup receipt confirms the owned frontend and backend stopped."
+      },
+      "official-portfolio": {
+        "status": "proven",
+        "date": "2026-11-29",
+        "revision": "9a4373d53e601e19b92dd38be9e34e6d7bd6ef2a",
+        "runtime": "Pinned Astro Node frontend on Node 22.23.4, native WordPress Studio and headless Chromium.",
+        "command": "OFFICIAL_TEMPLATE=portfolio SP_BIN=\"$PWD/target/debug/spacepress\" node --test examples/emdash/official-sites/acceptance.test.mjs",
+        "artifact": "spacepress-official-full-app-Ua9XlK",
+        "scope": [
+          "Filter projects by tag, read RSS, follow canonical URLs and verify missing project and discipline responses.",
+          "Load native gallery attachments and captions, read Portable Text lists, and observe a WordPress edit to the case study title and description."
+        ],
+        "files": [
+          "results.json",
+          "portfolio-desktop.png",
+          "portfolio-mobile.png",
+          "portfolio-cleanup.json"
+        ],
+        "result": "The template subtest and its enclosing suite passed. The cleanup receipt confirms the owned frontend and backend stopped."
       }
     },
     "evidenceStorage": "Artifact names identify retained campaign receipts outside Git; machine-local paths and credentials are intentionally omitted. Source paths identify reproducible suites. Earlier runs do not certify later edits.",
@@ -550,7 +743,8 @@
       "status": "partial",
       "evidence": [
         "publishing",
-        "publishing-browser"
+        "publishing-browser",
+        "native-blog"
       ],
       "existingBehavioralOwners": [
         "tests/wp/editor.test.ts",
@@ -568,7 +762,8 @@
       "status": "partial",
       "evidence": [
         "publishing",
-        "publishing-browser"
+        "publishing-browser",
+        "native-blog"
       ],
       "existingBehavioralOwners": [
         "tests/wp/editor.test.ts",
@@ -584,7 +779,8 @@
       "acceptanceCommand": "marketing",
       "status": "partial",
       "evidence": [
-        "marketing"
+        "marketing",
+        "official-marketing"
       ],
       "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target."
     },
@@ -596,7 +792,8 @@
       "acceptanceCommand": "portfolio",
       "status": "partial",
       "evidence": [
-        "portfolio"
+        "portfolio",
+        "official-portfolio"
       ],
       "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target."
     },
@@ -623,12 +820,14 @@
       "acceptanceCommand": "plugins",
       "status": "partial",
       "evidence": [
-        "plugins"
+        "plugins",
+        "wp-webhooks"
       ],
       "existingBehavioralOwners": [
         "tests/wp/jobs.test.ts"
       ],
-      "qualifiedScope": "Only executedRuns.plugins.scope is qualified; requiredProof remains the full upstream target."
+      "qualifiedScope": "The plugin example sent Bearer authorization and an HMAC signature to a loopback receiver and retried a failure. The platform runtime also verifies incoming signatures.",
+      "remainingProof": "Provider delivery and the full upstream configuration/administration contract remain outside these runs."
     },
     "embeds": {
       "owner": "plugins",
@@ -760,11 +959,14 @@
       "owner": "agents",
       "contract": "Official agent tutorial creates/changes collections and block schemas at runtime, then refreshes generated types.",
       "requiredProof": "Use the claimed agent operation to change schema and persist/read content through the new model.",
-      "firstCounterpart": "examples/emdash/agents",
+      "firstCounterpart": "runtime/SpacePress/RuntimeSchema",
       "acceptanceCommand": "agents",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "SpacePress models live in compiled spacepress.config.ts. Editing config and rebuilding is a supported different workflow, not EmDash runtime schema-mutation MCP parity."
+      "status": "partial",
+      "evidence": [
+        "wp-runtimeschema"
+      ],
+      "qualifiedScope": "Runtime-created collections and fields accept persisted content; schema read/propose/apply Abilities enforce administrator access, schema version and credential policies.",
+      "remainingProof": "Requires an app with runtimeSchema enabled. Full tutorial block-schema changes, end-to-end MCP execution and regenerated client types were not exercised together."
     },
     "editorial": {
       "owner": "platform",
@@ -774,29 +976,34 @@
       "acceptanceCommand": "platform",
       "status": "partial",
       "evidence": [
-        "platform"
+        "platform",
+        "wp-staged",
+        "wp-trash"
       ],
       "existingBehavioralOwners": [
         "tests/wp/editor.test.ts",
         "tests/wp/core-access.test.ts"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "Scheduling, unsaved autosaves, trash/restoration and staged/live draft semantics are not established by the recorded revision/draft checks."
+      "qualifiedScope": "WordPress draft visibility and revision restore in the platform suite; staged changes, scheduled promotion and native trash/restore in the backend suites.",
+      "remainingProof": "Unsaved browser autosave recovery remains outside these runs."
     },
     "staged-draft": {
       "owner": "agents",
       "contract": "Updating a published EmDash item stages a draft while live content remains unchanged; compare/discard/promote use optimistic _rev and edit-lock semantics.",
       "requiredProof": "Edit a published item through the claimed API, prove live content remains old, compare/discard/publish, then exercise stale revision and held lock.",
-      "firstCounterpart": "docs/staged.md",
+      "firstCounterpart": "runtime/SpacePress/Wp/Staged.php",
       "acceptanceCommand": "agents",
       "status": "partial",
-      "evidence": [],
+      "evidence": [
+        "wp-staged",
+        "native-blog"
+      ],
       "existingBehavioralOwners": [
         "tests/php/staged_test.php",
         "tests/wp/staged.test.ts"
       ],
-      "qualifiedScope": "Staging a change to a published collection item beside the live version; compare with field masks; discard keeping revision history; promote as an ordinary update (rules, hooks, unique checks, purges, webhooks) in one transaction; scheduled promote on core's publish_future_post event; signed expiring preview links; concurrent stagers and promoters serialized by the item's row lock; no reader without the update rule learns a staged version exists. Proven by tests/php/staged_test.php (WordPress on SQLite) and tests/wp/staged.test.ts (WordPress and MariaDB over HTTP), not by an EmDash example suite.",
-      "remainingProof": "Optimistic _rev tokens on reads and writes, a held edit lock (_edit_lock) refusing other writers, and the wp-admin staged-changes screens are not built yet."
+      "qualifiedScope": "Stage, compare, discard, promote, scheduled promote, optimistic _rev conflicts, held and expired edit locks, signed public previews, field masks, token expiry and invalidation.",
+      "remainingProof": "SpacePress stages edits through its explicit staged endpoint. An ordinary update to a published post changes live content. These runs cover the API and public rendering."
     },
     "media": {
       "owner": "platform",
@@ -807,14 +1014,15 @@
       "status": "partial",
       "evidence": [
         "platform",
-        "portfolio"
+        "portfolio",
+        "wp-media-files"
       ],
       "existingBehavioralOwners": [
         "tests/wp/media.test.ts",
         "scripts/dev/acceptance.test.mjs"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "Private-file authorization and broader provider/media-editor behavior are not established by local upload/transform tests."
+      "qualifiedScope": "Uploaded bytes, focal-point edits, regenerated image pixels and attachment metadata. Private file owner access, signed-byte downloads, expiry and rejection for other viewers. Portfolio exercises SCF image and gallery saves.",
+      "remainingProof": "External media transport and full editor coverage remain outside these runs."
     },
     "locales": {
       "owner": "platform",
@@ -822,9 +1030,12 @@
       "requiredProof": "Save English/French via actual native REST/Polylang, request each locale publicly and verify field values and linked records.",
       "firstCounterpart": "examples/emdash/platform",
       "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "SpacePress locales are disabled; the platform journal is single-language and languages are not covered."
+      "status": "partial",
+      "evidence": [
+        "wp-locales"
+      ],
+      "qualifiedScope": "Native locale reads, translations, synchronized and localized fields, related rows, default and explicit locale queries, and hidden-translation write rules.",
+      "remainingProof": "The current EmDash platform example is single-language. Public bilingual journal pages with linked translated writers still need a dedicated example run."
     },
     "app-data": {
       "owner": "platform",
@@ -852,13 +1063,14 @@
       "acceptanceCommand": "platform",
       "status": "partial",
       "evidence": [
-        "platform"
+        "platform",
+        "wp-sync"
       ],
       "existingBehavioralOwners": [
         "tests/wp/sync.test.ts"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "The native journey covers push/pull, not the complete conflict-resolution matrix or whole-site transfer."
+      "qualifiedScope": "Markdown persistence, revision and ID handling, and same-line edit conflicts in the sync merge implementation. The platform journey covers actual sync push/pull.",
+      "remainingProof": "Remaining conflict-resolution CLI scenarios need an end-to-end run."
     },
     "identity": {
       "owner": "platform",
@@ -899,9 +1111,14 @@
       "requiredProof": "Observe a signed snapshot preview isolated from source and other sessions, then reject expired/tampered tokens.",
       "firstCounterpart": "examples/emdash/platform",
       "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "WordPress native preview is a framework alternative, not Cloudflare Durable Object snapshot/session preview parity."
+      "status": "partial",
+      "evidence": [
+        "wp-staged",
+        "native-blog",
+        "official-source"
+      ],
+      "qualifiedScope": "Signed per-item previews render unpublished edits. Expiry, tampering, cache policy and revocation have native evidence. The original-source suite also opened a saved draft.",
+      "remainingProof": "EmDash hydrates an isolated site snapshot per preview session. The native per-item preview uses stored revisions on the live database."
     },
     "playground": {
       "owner": "platform",
@@ -934,14 +1151,17 @@
       "limitation": "Native WordPress here uses SQLite/MySQL-family storage, not EmDash PostgreSQL; do not claim PostgreSQL parity."
     },
     "site-transfer": {
-      "owner": "platform",
+      "owner": "blog",
       "contract": "Portable export/analyze/import/resume/receipt, principals/media/comments mapping and approvals.",
       "requiredProof": "Export actual content/media from an owned source, import into another owned site, resume interruption and verify effects and receipt.",
-      "firstCounterpart": "examples/emdash/platform",
-      "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "Markdown sync and config migration are narrower than EmDash whole-site transfer; dedicated native two-site acceptance is absent."
+      "firstCounterpart": "examples/emdash/blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
+      "qualifiedScope": "Single-file native WXR transfer with an installed content model, explicit author mapping, public render, comments, terms and copied attachment bytes.",
+      "remainingProof": "EmDash site-package analysis, approval, checkpoint/resume, integrity receipt, portable schema and editorial history are separate contracts. WXR fetches attachments from the source."
     },
     "seo": {
       "owner": "blog",
@@ -953,10 +1173,11 @@
       "evidence": [
         "publishing",
         "marketing",
-        "portfolio"
+        "portfolio",
+        "native-blog"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "Selected public metadata and XML feeds are covered; the complete JSON-LD/sitemap/robots/redirect/404-tracking contract is not exercised."
+      "qualifiedScope": "The publication serves native SEO fields as canonical, Open Graph and BlogPosting metadata. The robots directive, linked sitemap, public visibility and renamed-slug redirect were exercised.",
+      "remainingProof": "A configurable redirect manager and persistent 404 tracking remain outside these runs."
     },
     "menus-widgets": {
       "owner": "starter",
@@ -968,10 +1189,12 @@
       "evidence": [
         "publishing",
         "marketing",
-        "portfolio"
+        "portfolio",
+        "native-blog",
+        "official-source"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "Saved navigation is covered in native examples; centrally shared widgets and independent-copy section composition remain gaps."
+      "qualifiedScope": "Earlier suites cover navigation. The native blog suite saves and edits a widget seen at multiple placements.",
+      "remainingProof": "Independent-copy section composition remains outside these checks."
     },
     "page-layouts": {
       "owner": "marketing",
@@ -982,10 +1205,11 @@
       "status": "partial",
       "evidence": [
         "marketing",
-        "portfolio"
+        "portfolio",
+        "native-blog"
       ],
-      "qualifiedScope": "Only the behavior-specific checks listed in these executedRuns records are proven. The full contract and requiredProof above remain the acceptance target.",
-      "remainingProof": "Native structured flexible layouts are covered; the separate Default/Full Width select-based tutorial is not exercised."
+      "qualifiedScope": "The blog page select offers Default and Full Width; native SCF saves produce different rendered article widths in Chromium. Marketing and portfolio retain their existing block-layout evidence.",
+      "remainingProof": "Switching and duplicating structured layouts across the two different example models is outside this run."
     },
     "provider-auth": {
       "owner": "platform",
@@ -993,9 +1217,12 @@
       "requiredProof": "Use native identity for local flows; exercise real external provider redirect, token and allowlist outcomes when claiming that provider.",
       "firstCounterpart": "examples/emdash/platform",
       "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "SpacePress identity is a framework alternative. Atmosphere/Cloudflare Access and each external OAuth flow require their actual providers and separate proof."
+      "status": "partial",
+      "evidence": [
+        "wp-identity-callback"
+      ],
+      "qualifiedScope": "Local OAuth start, callback session and return path for the Spacefast and generic provider using the fixture transport. External identity services were outside this run.",
+      "remainingProof": "Actual third-party redirect/token exchanges, passkeys, invitation/allowlist policies and AT Protocol authentication need provider-specific proof."
     },
     "email": {
       "owner": "plugins",
@@ -1003,9 +1230,12 @@
       "requiredProof": "Observe delivery at a real disposable inbox/provider and record message ID; local capture only proves mail construction/dispatch.",
       "firstCounterpart": "examples/emdash/plugins",
       "acceptanceCommand": "plugins",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "No delivered-provider evidence in this research lane."
+      "status": "partial",
+      "evidence": [
+        "wp-mail"
+      ],
+      "qualifiedScope": "Native mail queue, rollback, retry, host transport and wp_mail handoff. The transport and wp_mail captures are local.",
+      "remainingProof": "Delivered form, login and invitation email requires an observed external inbox."
     },
     "x402": {
       "owner": "platform",
@@ -1028,14 +1258,17 @@
       "limitation": "echo and CRUD/Abilities prove connectivity only. SpacePress does not thereby implement BuilderAgent, AI Gateway, Sandbox, Artifacts restoration, or Workers for Platforms publishing."
     },
     "content-import": {
-      "owner": "platform",
+      "owner": "blog",
       "contract": "WordPress WXR/exporter and Contentful/Gutenberg conversion retain content, media, author, locale, taxonomy and SEO semantics.",
       "requiredProof": "Import actual exported fixtures into owned native WordPress and check rendered rich text/media/IDs and resumable effects.",
-      "firstCounterpart": "examples/emdash/platform",
-      "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "SpacePress already stores Gutenberg directly; EmDash Portable Text converter equivalence and Contentful import are separate unimplemented claims."
+      "firstCounterpart": "examples/emdash/blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
+      "qualifiedScope": "WXR import preserves Gutenberg, the mapped author, a term archive, SEO postmeta, approved comments and attachment references on the destination site.",
+      "remainingProof": "Contentful conversion, Portable Text conversion, localized content import, multi-file WXR and interrupted import are unverified."
     },
     "fts": {
       "owner": "blog",
@@ -1043,29 +1276,39 @@
       "requiredProof": "Search newly saved terms through real public and agent interfaces and verify supported ranking/matching behavior.",
       "firstCounterpart": "examples/emdash/blog",
       "acceptanceCommand": "blog",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "The current publication uses WordPress database title/body search. EmDash FTS ranking/stemming and live search are not implemented."
+      "status": "partial",
+      "evidence": [
+        "wp-search-searchable",
+        "official-source"
+      ],
+      "qualifiedScope": "SQLite word-prefix search over an index of readable fields, native core and SpacePress queries, filtered counts, searchable fields and update/reindex behavior. The original-source template exercises live search.",
+      "remainingProof": "MySQL/MariaDB uses a FULLTEXT index in boolean prefix mode. The SQLite run does not establish MySQL behavior or upstream stemming and relevance ranking."
     },
     "cursors": {
       "owner": "blog",
       "contract": "Official archive queries use opaque continuation cursors with stable ordering.",
       "requiredProof": "Follow actual next-page links while saving records; inspect no duplicate/omitted boundary records under the claimed cursor contract.",
       "firstCounterpart": "examples/emdash/blog",
-      "acceptanceCommand": "blog",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "Native publication uses numbered pages. It is a documented pagination alternative, not opaque-cursor protocol parity."
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
+      "qualifiedScope": "The PHP blog /posts archive continues by publication date and ID. A newly inserted post leaves the original boundary intact, including tied dates.",
+      "remainingProof": "The original Astro adapter still uses offsets encoded in its cursor parameter at this baseline. Other collection, query and taxonomy cursor formats are outside the PHP archive proof."
     },
     "bylines": {
       "owner": "blog",
       "contract": "Multiple reusable bylines include guest identities, linked users and per-locale translations.",
       "requiredProof": "Assign multiple/guest/translated credits through real native authoring and observe public credits and agent readback.",
       "firstCounterpart": "examples/emdash/blog",
-      "acceptanceCommand": "blog",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "Native publication uses one WordPress author. It does not reproduce the official multi-byline/guest model."
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
+      "qualifiedScope": "WordPress stores ordered credits with guest names, linked contributors, per-entry roles and localized display names. The signed-in REST read and the public Astro byline are covered by packages/astro/test/emdash-bylines.test.mjs. Only public profiles supply a fallback author.",
+      "remainingProof": "Reading the same credits through an agent session remains unverified."
     },
     "inline-editing": {
       "owner": "starter",
@@ -1078,14 +1321,18 @@
       "limitation": "The native publication uses WordPress editor/SCF; EmDash visual inline editing is not implemented."
     },
     "widget-composition": {
-      "owner": "starter",
+      "owner": "blog",
       "contract": "Official widget areas compose centrally managed components; section insertion makes independent copies.",
       "requiredProof": "Edit widget composition and observe all placements; insert section twice then edit a copy and verify independence.",
-      "firstCounterpart": "examples/emdash/starter",
-      "acceptanceCommand": "starter",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "Current publication has a query-driven sidebar; this does not implement the official widget/section composition runtime."
+      "firstCounterpart": "examples/emdash/blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog",
+        "official-source"
+      ],
+      "qualifiedScope": "Shared WordPress block widgets are editable in the publication sidebar. An edit reached both the article and archive. The original Astro example uses a separate saved widgets global.",
+      "remainingProof": "Independent-copy section insertion through an editor still needs acceptance."
     },
     "adsense": {
       "owner": "marketing",
@@ -1133,9 +1380,12 @@
       "requiredProof": "Use real native image editing/replacement/deletion and inspect usage, cropped bytes and downstream pages.",
       "firstCounterpart": "examples/emdash/platform",
       "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
-      "limitation": "Original upload/thumbnail proof alone does not cover replace/crop/usage semantics."
+      "status": "partial",
+      "evidence": [
+        "wp-media-files"
+      ],
+      "qualifiedScope": "A native media PATCH changes the stored focal point and regenerates the expected crop pixels.",
+      "remainingProof": "Media replacement across all references, usage reporting and safe deletion need separate proof."
     },
     "raw-content": {
       "owner": "platform",
@@ -3113,13 +3363,19 @@
       "firstCounterpart": "examples/emdash/platform",
       "owner": "platform",
       "acceptanceCommand": "platform",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "wp-staged",
+        "wp-trash",
+        "native-blog"
+      ],
       "snippets": [],
       "acceptanceCommands": [
         "agents",
-        "platform"
-      ]
+        "platform",
+        "native-blog"
+      ],
+      "qualifiedScope": "Native staged updates, scheduled promotion, revisions, trash/restore and public preview."
     },
     {
       "id": "docs:guides/querying-content",
@@ -3135,13 +3391,17 @@
       "behaviors": [
         "publication",
         "blog",
-        "locales"
+        "locales",
+        "cursors"
       ],
       "firstCounterpart": "examples/emdash/blog",
       "owner": "blog",
       "acceptanceCommand": "blog",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "native-blog",
+        "wp-locales"
+      ],
       "snippets": [
         {
           "startLine": 21,
@@ -3219,8 +3479,10 @@
       "acceptanceCommands": [
         "blog",
         "platform",
-        "starter"
-      ]
+        "starter",
+        "native-blog"
+      ],
+      "qualifiedScope": "Publication-date continuation across tied values and an intervening insert; native locale selection is independently tested."
     },
     {
       "id": "docs:guides/relations",
@@ -3320,8 +3582,10 @@
       "firstCounterpart": "examples/emdash/marketing",
       "owner": "marketing",
       "acceptanceCommand": "marketing",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 22,
@@ -3349,8 +3613,10 @@
         }
       ],
       "acceptanceCommands": [
-        "marketing"
-      ]
+        "marketing",
+        "native-blog"
+      ],
+      "qualifiedScope": "The saved page template field selects a default or full-width rendering of native content."
     },
     {
       "id": "docs:guides/sections",
@@ -3401,13 +3667,16 @@
       },
       "sources": [],
       "behaviors": [
-        "menus-widgets"
+        "menus-widgets",
+        "widget-composition"
       ],
       "firstCounterpart": "examples/emdash/starter",
       "owner": "starter",
       "acceptanceCommand": "starter",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 52,
@@ -3435,8 +3704,10 @@
         }
       ],
       "acceptanceCommands": [
-        "starter"
-      ]
+        "starter",
+        "native-blog"
+      ],
+      "qualifiedScope": "A saved WordPress block widget updates its archive and article placements."
     },
     {
       "id": "docs:guides/menus",
@@ -3582,8 +3853,10 @@
       "firstCounterpart": "examples/emdash/blog",
       "owner": "blog",
       "acceptanceCommand": "blog",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 25,
@@ -3611,8 +3884,10 @@
         }
       ],
       "acceptanceCommands": [
-        "blog"
-      ]
+        "blog",
+        "native-blog"
+      ],
+      "qualifiedScope": "Public metadata, native sitemap, robots advertisement and canonical redirects after renaming a slug."
     },
     {
       "id": "docs:guides/dark-mode",
@@ -3697,8 +3972,10 @@
       "firstCounterpart": "examples/emdash/platform",
       "owner": "platform",
       "acceptanceCommand": "platform",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "wp-media-files"
+      ],
       "snippets": [
         {
           "startLine": 289,
@@ -3715,7 +3992,8 @@
       ],
       "acceptanceCommands": [
         "platform"
-      ]
+      ],
+      "qualifiedScope": "Local attachment uploads, dimensions, focal crops and authorized private file downloads."
     },
     {
       "id": "docs:guides/internationalization",
@@ -3734,8 +4012,10 @@
       "firstCounterpart": "examples/emdash/platform",
       "owner": "platform",
       "acceptanceCommand": "platform",
-      "status": "pending",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "wp-locales"
+      ],
       "snippets": [
         {
           "startLine": 16,
@@ -3866,7 +4146,8 @@
       ],
       "acceptanceCommands": [
         "platform"
-      ]
+      ],
+      "qualifiedScope": "Native localized records, synchronized fields, relations and visibility on SQLite."
     },
     {
       "id": "docs:guides/preview",
@@ -3885,8 +4166,11 @@
       "firstCounterpart": "examples/emdash/platform",
       "owner": "platform",
       "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "native-blog",
+        "wp-staged"
+      ],
       "snippets": [
         {
           "startLine": 32,
@@ -3980,8 +4264,10 @@
         }
       ],
       "acceptanceCommands": [
-        "platform"
-      ]
+        "platform",
+        "native-blog"
+      ],
+      "qualifiedScope": "Signed item previews with field masks, expiry and tamper rejection. Isolated site-snapshot preview sessions remain a gap."
     },
     {
       "id": "docs:guides/authentication",
@@ -4147,8 +4433,10 @@
       "firstCounterpart": "examples/emdash/plugins",
       "owner": "plugins",
       "acceptanceCommand": "plugins",
-      "status": "gap",
-      "evidence": [],
+      "status": "partial",
+      "evidence": [
+        "wp-mail"
+      ],
       "snippets": [
         {
           "startLine": 36,
@@ -4165,7 +4453,8 @@
       ],
       "acceptanceCommands": [
         "plugins"
-      ]
+      ],
+      "qualifiedScope": "Native mail dispatch and queue behavior. External mailbox delivery remains unverified."
     },
     {
       "id": "docs:guides/site-transfer",
@@ -4181,11 +4470,13 @@
       "behaviors": [
         "site-transfer"
       ],
-      "firstCounterpart": "examples/emdash/platform",
-      "owner": "platform",
-      "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
+      "firstCounterpart": "examples/emdash/blog",
+      "owner": "blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 87,
@@ -4279,8 +4570,10 @@
         }
       ],
       "acceptanceCommands": [
-        "platform"
-      ]
+        "platform",
+        "native-blog"
+      ],
+      "qualifiedScope": "WordPress WXR content transfer and author/media mapping. The EmDash site-package protocol remains a gap."
     },
     {
       "id": "docs:guides/backups",
@@ -6257,11 +6550,13 @@
       "behaviors": [
         "content-import"
       ],
-      "firstCounterpart": "examples/emdash/platform",
-      "owner": "platform",
-      "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
+      "firstCounterpart": "examples/emdash/blog",
+      "owner": "blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 134,
@@ -6271,8 +6566,10 @@
         }
       ],
       "acceptanceCommands": [
-        "platform"
-      ]
+        "platform",
+        "native-blog"
+      ],
+      "qualifiedScope": "WordPress WXR into native WordPress, including linked media, author, taxonomy and comments."
     },
     {
       "id": "docs:migration/from-wordpress",
@@ -6288,11 +6585,13 @@
       "behaviors": [
         "content-import"
       ],
-      "firstCounterpart": "examples/emdash/platform",
-      "owner": "platform",
-      "acceptanceCommand": "platform",
-      "status": "gap",
-      "evidence": [],
+      "firstCounterpart": "examples/emdash/blog",
+      "owner": "blog",
+      "acceptanceCommand": "native-blog",
+      "status": "partial",
+      "evidence": [
+        "native-blog"
+      ],
       "snippets": [
         {
           "startLine": 159,
@@ -6308,8 +6607,10 @@
         }
       ],
       "acceptanceCommands": [
-        "platform"
-      ]
+        "platform",
+        "native-blog"
+      ],
+      "qualifiedScope": "A native WordPress exporter/importer round trip retains Gutenberg. Upstream conversion to Portable Text remains outside this run."
     },
     {
       "id": "docs:migration/porting-plugins",
@@ -7419,25 +7720,35 @@
   "frameworkDifferences": [
     {
       "upstream": "Astro server-rendered routes and Portable Text blocks",
-      "first": "Native WordPress/PHP routes, Gutenberg and SCF; preserve saved content and complete frontend",
+      "first": "WordPress renders the PHP publication theme with Gutenberg and SCF. The recorded official-source run used an Astro server and a native WordPress backend.",
       "status": "partial",
       "evidence": [
         "publishing",
         "marketing",
         "portfolio",
         "agents",
-        "platform"
+        "platform",
+        "native-blog"
       ]
     },
     {
       "upstream": "Webhook notifier optionally sends Authorization: Bearer <token>",
-      "first": "Built-in webhooks use spacepress-signature HMAC; an adaptation must state its wire contract",
-      "status": "gap"
+      "first": "Native SpacePress webhooks can send a bearer token over HTTPS. Deliveries and retries also carry a SpacePress HMAC signature. The EmDash signature format is a separate protocol.",
+      "status": "partial",
+      "evidence": [
+        "plugins",
+        "wp-webhooks"
+      ]
     },
     {
       "upstream": "Runtime schema MCP mutation, staged/live drafts, transfer and signed snapshot sessions",
-      "first": "Compiled config, native draft/revisions, Markdown sync and native previews cover narrower contracts",
-      "status": "gap"
+      "first": "Opt-in versioned runtime schema Abilities, explicitly staged revisions with locks and expiring links, and WordPress WXR transfer. Snapshot databases, transfer approval/resume and EmDash import receipts remain separate.",
+      "status": "partial",
+      "evidence": [
+        "wp-runtimeschema",
+        "wp-staged",
+        "native-blog"
+      ]
     },
     {
       "upstream": "Sandboxed Worker isolate, capabilities, host restrictions and private per-plugin storage",
@@ -7446,8 +7757,13 @@
     },
     {
       "upstream": "Opaque cursors, FTS search, multiple/guest bylines, inline editing and widget/section composition",
-      "first": "Numbered pages, WordPress database search, native single author and editor; current query sidebar",
-      "status": "gap"
+      "first": "The native PHP blog has keyset pagination and shared sidebar widgets. The Astro adapter renders ordered, localized guest and linked credits and uses offset-based WordPress cursors. SpacePress indexes readable fields. Upstream search ranking, browser-based inline writes and independent section copies remain unverified.",
+      "status": "partial",
+      "evidence": [
+        "native-blog",
+        "wp-search-searchable",
+        "official-source"
+      ]
     }
   ],
   "snippetLocator": "Use the enclosing source.url plus #L<startLine>-L<endLine>; sha256 hashes the fenced body with LF and one trailing newline. Snippets are source inventory, not runnable SpacePress proof.",

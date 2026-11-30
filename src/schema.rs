@@ -1074,6 +1074,8 @@ pub struct Island {
     pub source: String,
     /// What the app plugin ships: `source` minified (`crate::minify`).
     pub shipped: String,
+    /// A deferred store's small eager entry (content-hashed filename and minified source).
+    pub entry: Option<(String, String)>,
     pub actions: Vec<String>,
     /// Private file buckets uploaded to via `uploadFile(bucket, file, opts?)`.
     pub uploads: Vec<String>,

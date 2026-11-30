@@ -523,7 +523,7 @@ fn url_vectors_agree_in_node_and_generated_php() {
         .collect();
     assert!(cases.len() > 800, "WPT subset shrank: {}", cases.len());
     let script = format!(
-        "const m = await import({:?}); const cases = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify([m.parseAll(cases), m.searchParams(), m.invalid()]));",
+        "const m = await import({:?}); const cases = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify([m.parseAll(cases), m.searchParams(), m.invalid(), cases.map(c => URL.canParse(c.input))]));",
         format!("file://{}", dir.join("url.js").display())
     );
     let node = Command::new("node")
@@ -566,7 +566,8 @@ const __probe = mutation({}, () => [searchParams(), invalid()]); export { __prob
             }
             return new \SpacePress\JsArray($out);
         };
-        echo \SpacePress\Js::jsonStringify(new \SpacePress\JsArray([$parse($cases), ...$probe->a]));
+        $absolute = array_map(static fn ($c) => \SpacePress\JsUrl::canParse($c->p['input']), $cases->a);
+        echo \SpacePress\Js::jsonStringify(new \SpacePress\JsArray([$parse($cases), ...$probe->a, new \SpacePress\JsArray($absolute)]));
     "#,
         &[
             &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
@@ -574,6 +575,7 @@ const __probe = mutation({}, () => [searchParams(), invalid()]); export { __prob
             &tmp.path().join("cases.json"),
         ],
     );
+    assert_eq!(result[3], expected[3], "single-argument URL.canParse differs from Node");
     // URL parsing is checked against WPT's own expected values: Node lags the URL Standard on a
     // few newer cases, which the bundled parser already implements. Node remains the oracle for
     // the URLSearchParams and setter vectors, which WPT's urltestdata doesn't cover.
@@ -2173,6 +2175,48 @@ echo \SpacePress\Js::jsonStringify($out);
     assert_eq!(actual, expected, "generated PHP differs from Node");
 }
 
+/// The same vectors run against Bun's native helpers in tests/differential/bun/bytes.oracle.mjs.
+#[test]
+fn server_byte_helpers_match_bun_vectors() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = root().join("tests/differential/bun");
+    copy_app(dir.join("bytes.mjs"), tmp.path().join("sp/bytes.mjs")).unwrap();
+    std::fs::write(
+        tmp.path().join("spacepress.config.ts"),
+        r#"import { defineConfig, query } from 'spacepress';
+import { bytes } from 'spacepress/server';
+import { vectors } from './sp/bytes.mjs';
+export const probe = query({}, () => vectors(bytes));
+export const typed = query({}, () => {
+  const hash: number = bytes.xxHash32("abc", 1);
+  const packed: Uint8Array = bytes.gzipSync("abc");
+  return [hash, Buffer.from(packed).toString("hex") as string];
+});
+export default defineConfig({name: 'bun-bytes'});
+"#,
+    )
+    .unwrap();
+    let content = build_wp(tmp.path());
+    let actual = php(
+        r#"
+        require $argv[1];
+        $schema = require $argv[2] . '/schema.php';
+        require $argv[2] . '/functions.php';
+        $fn = '\\SpacePressApp\\' . $schema['actions']['probe']['handler'];
+        $typed = '\\SpacePressApp\\' . $schema['actions']['typed']['handler'];
+        $ctx = new \SpacePress\JsObject();
+        echo \SpacePress\Js::jsonStringify(new \SpacePress\JsArray([$fn($ctx, $ctx), $typed($ctx, $ctx)]));
+        "#,
+        &[
+            &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
+            &content.join("plugins/spacepress-app-bun-bytes/sp/app"),
+        ],
+    );
+    let expected: Value = serde_json::from_str(include_str!("differential/bun/bytes.expected.json")).unwrap();
+    assert_eq!(actual[0], expected);
+    assert_eq!(actual[1], json!([expected["hash"][1], expected["gzip"]]));
+}
+
 /// Node built-in modules in typed TypeScript: imports are checked JavaScript values, so stateful
 /// hashes, Buffers and namespace calls compile without a JavaScript helper and match Node.
 #[test]
@@ -2208,6 +2252,16 @@ fn node_modules_typed_use_matches_node() {
         "{expected}"
     );
     let content = build_wp(tmp.path());
+    let functions =
+        std::fs::read_to_string(content.join("plugins/spacepress-app-node-typed/sp/app/functions.php")).unwrap();
+    assert!(
+        functions.contains(r"\SpacePress\Node\Hash::one_shot("),
+        "one-update createHash uses the native digest"
+    );
+    assert!(
+        functions.contains(r"\SpacePress\Node\Buffer::is_utf8("),
+        "known buffer imports call native validation"
+    );
     let actual = php(
         r#"
         require $argv[1];
@@ -5944,4 +5998,186 @@ fn openapi_schemas_are_the_registered_ability_schemas() {
 fn node_crypto_and_web_crypto_match_node_through_generated_php() {
     node_builtin_cases("crypto-basic.mjs", &[], Some("crypto-oracle.mjs"));
     node_builtin_cases("subtle.mjs", &["keys/fixtures.mjs"], None);
+}
+
+#[test]
+fn csv_and_money_helpers_run_through_compiled_actions() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_app(tmp.path().join("spacepress.config.ts"), r#"
+import { defineConfig, query } from "spacepress";
+import { parseCsv as read, parseMinorUnits, formatMinorUnits } from "spacepress/server";
+import type { MoneyFormat as Notation } from "spacepress/server";
+export default defineConfig({ name: "input-helpers" });
+export const csv = query({}, ({text, delimiter}: {text: string; delimiter: string}) => read(text, delimiter));
+export const measure = query({}, ({text}: {text: string}) => {
+    const rows = read(text, ",");
+    return [rows.length, rows[0]?.length, rows[0]?.[0]?.length];
+});
+function minor(text: string, format: Notation): number { return parseMinorUnits(text, format); }
+export const parse = query({}, ({text, scale, decimal, group}: {text: string; scale: number; decimal: string; group: string}) =>
+    minor(text, {scale, decimalSeparator: decimal, groupSeparator: group}));
+export const display = query({}, ({n, scale, decimal, group}: {n: number; scale: number; decimal: string; group: string}) =>
+    formatMinorUnits(n, {scale, decimalSeparator: decimal, groupSeparator: group}));
+"#).unwrap();
+    let content = build_wp(tmp.path());
+    let app = content.join("plugins/spacepress-app-input-helpers/sp/app");
+    let emitted = std::fs::read_to_string(app.join("functions.php")).unwrap();
+    for call in [
+        "\\SpacePress\\Csv::parse(",
+        "\\SpacePress\\Money::parse_minor_units(",
+        "\\SpacePress\\Money::format_minor_units(",
+    ] {
+        assert!(emitted.contains(call), "{emitted}");
+    }
+
+    let mut inputs = Vec::new();
+    let mut expected = Vec::new();
+    let mut case = |action, input, output| {
+        inputs.push(json!([action, input]));
+        expected.push(output);
+    };
+    let invalid = json!({"status": 422, "code": "invalid_input"});
+    case(
+        "csv",
+        json!({"text": "\u{feff}\"café\";b;\r\n\"x;\r\ny\"\"z\";;\r\n\r\n\"path\\\";end;", "delimiter": ";"}),
+        json!([["café", "b", ""], ["x;\r\ny\"z", "", ""], [""], ["path\\", "end", ""]]),
+    );
+    case("csv", json!({"text": "", "delimiter": ","}), json!([]));
+    case(
+        "csv",
+        json!({"text": "a\t\tb\n", "delimiter": "\t"}),
+        json!([["a", "", "b"]]),
+    );
+    case(
+        "csv",
+        json!({"text": "a,\"unclosed\nb", "delimiter": ","}),
+        json!([["a", "unclosed\nb"]]),
+    );
+    for delimiter in ["", "||", "é", "\"", "\r", "\n", "\0"] {
+        case("csv", json!({"text": "x", "delimiter": delimiter}), invalid.clone());
+    }
+    // Exercise the exact inclusive limits without returning large payloads to the test runner.
+    case("measure", json!({"text": "x".repeat(262144)}), json!([1, 1, 262144]));
+    case("measure", json!({"text": "\n".repeat(4096)}), json!([4096, 1, 0]));
+    case("measure", json!({"text": ",".repeat(65535)}), json!([1, 65536, 0]));
+    for excess in ["x".repeat(262145), "\n".repeat(4097), ",".repeat(65536)] {
+        case("measure", json!({"text": excess}), invalid.clone());
+    }
+
+    for (text, scale, decimal, group, minor, display) in [
+        ("-1.234,5", 2, ",", ".", -123450_i64, "-1.234,50"),
+        (
+            "90071992547409.91",
+            2,
+            ".",
+            ",",
+            9007199254740991,
+            "90,071,992,547,409.91",
+        ),
+        (
+            "-90071992547409.91",
+            2,
+            ".",
+            "",
+            -9007199254740991,
+            "-90071992547409.91",
+        ),
+        ("+01\u{202f}234", 0, ",", "\u{202f}", 1234, "1\u{202f}234"),
+        ("000.000000000001", 12, ".", "", 1, "0.000000000001"),
+        ("-0.00", 2, ".", "", 0, "0.00"),
+        ("111.11", 2, ".", "", 11111, "111.11"),
+    ] {
+        case(
+            "parse",
+            json!({ "text": text, "scale": scale, "decimal": decimal, "group": group }),
+            json!(minor),
+        );
+        case(
+            "display",
+            json!({ "n": minor, "scale": scale, "decimal": decimal, "group": group }),
+            json!(display),
+        );
+        case(
+            "parse",
+            json!({ "text": display, "scale": scale, "decimal": decimal, "group": group }),
+            json!(minor),
+        );
+    }
+    for text in [
+        "",
+        ".1",
+        "1.",
+        "1.234",
+        "1,23.00",
+        "1,0000",
+        "1234,567",
+        "1e2",
+        " 1",
+        "1\n",
+        "$1",
+        "90071992547409.92",
+        "-90071992547409.92",
+    ] {
+        case(
+            "parse",
+            json!({"text": text, "scale": 2, "decimal": ".", "group": ","}),
+            invalid.clone(),
+        );
+    }
+    for (scale, decimal, group) in [
+        (json!(1.5), ".", ""),
+        (json!(-1), ".", ""),
+        (json!(13), ".", ""),
+        (json!(2), ".", "."),
+        (json!(2), "A", ","),
+        (json!(2), ".", "-"),
+    ] {
+        case(
+            "display",
+            json!({"n": 0, "scale": scale, "decimal": decimal, "group": group}),
+            invalid.clone(),
+        );
+    }
+    for n in [
+        json!(1.25),
+        json!(9_007_199_254_740_992_i64),
+        json!(-9_007_199_254_740_992_i64),
+    ] {
+        case(
+            "display",
+            json!({"n": n, "scale": 2, "decimal": ".", "group": ""}),
+            invalid.clone(),
+        );
+    }
+    case(
+        "display",
+        json!({"n": 9007199254740991.0, "scale": 2.0, "decimal": ".", "group": ""}),
+        json!("90071992547409.91"),
+    );
+
+    let cases = tmp.path().join("cases.json");
+    std::fs::write(&cases, serde_json::to_vec(&inputs).unwrap()).unwrap();
+    let actual = php(
+        r#"
+        require $argv[1];
+        $schema = require $argv[2] . '/schema.php';
+        require $argv[2] . '/functions.php';
+        $results = [];
+        foreach (json_decode(file_get_contents($argv[3]), true, flags: JSON_THROW_ON_ERROR) as [$action, $input]) {
+            $handler = '\\SpacePressApp\\' . $schema['actions'][$action]['handler'];
+            try {
+                $results[] = \SpacePress\Seam::toPhp($handler(new \SpacePress\JsObject($input)));
+            } catch (\SpacePress\HttpError $e) {
+                $results[] = ['status' => $e->status, 'code' => $e->errorCode];
+            }
+        }
+        echo json_encode($results, JSON_THROW_ON_ERROR);
+    "#,
+        &[
+            &content.join("plugins/spacepress-runtime/sp/bootstrap.php"),
+            &app,
+            &cases,
+        ],
+    );
+    assert_eq!(actual, json!(expected));
 }

@@ -2037,6 +2037,19 @@ fn client_components_compile_to_interactivity_stores() {
         "{islands}"
     );
     assert_eq!(islands["clients/Effects"]["actions"], serde_json::json!([]));
+    assert!(
+        islands["clients/Cancel"].get("entry").is_none(),
+        "synchronous DOM events stay eager"
+    );
+    assert!(
+        islands["clients/LikeButton"].get("entry").is_none(),
+        "default stays eager"
+    );
+    assert!(
+        islands["clients/OpenWindow"].get("entry").is_none(),
+        "transient user activation stays eager"
+    );
+    assert!(islands["clients/Visible"]["entry"].is_string(), "{islands}");
     // A store that calls an action runs it through the typed client: the runtime gives it the
     // Ability's run route. One built before (no `client`) keeps the API's action URL and a nonce.
     assert_eq!(islands["clients/LikeButton"]["client"], true, "{islands}");
@@ -2184,6 +2197,15 @@ fn refuses_client_code_outside_the_subset() {
             &component("export function A() { const [n] = useState(0); return <><b>{n}</b></>; }"),
         )],
         "a client component returns one element",
+        "sp/components/A.tsx:3:",
+    );
+    rejects(
+        &dir,
+        &[(
+            "sp/components/A.tsx",
+            &component("export const islandLoading = { media: \"\" };\nexport function A() { return <button />; }"),
+        )],
+        "invalid islandLoading policy",
         "sp/components/A.tsx:3:",
     );
     let refs = |body: &str| format!("\"use client\";\nimport {{ useRef, useState }} from \"react\";\n{body}\n");
@@ -4639,11 +4661,11 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
         "import { defineConfig } from \"spacepress\";\nexport default defineConfig({ name: \"modernassets\", admin: false });\n",
     )
     .unwrap();
-    // Valid 40x20 PNG (IHDR header) + WOFF2/TTF font bytes + SVG.
-    let png_bytes: Vec<u8> = vec![
-        0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, b'I', b'H', b'D', b'R', 0x00, 0x00,
-        0x00, 40, 0x00, 0x00, 0x00, 20, 0x08, 0x02, 0x00, 0x00, 0x00,
-    ];
+    // A real raster large enough to ship a responsive candidate.
+    let pixels = image::RgbImage::from_fn(800, 400, |x, y| image::Rgb([x as u8, y as u8, (x ^ y) as u8]));
+    let mut png_bytes = std::io::Cursor::new(Vec::new());
+    pixels.write_to(&mut png_bytes, image::ImageFormat::Png).unwrap();
+    let png_bytes = png_bytes.into_inner();
     let woff2_bytes: Vec<u8> = vec![b'w', b'O', b'F', b'2', 0x00, 0xff, 0x01, 0x02];
     let ttf_bytes: Vec<u8> = vec![0x00, 0x01, 0x00, 0x00, 0xaa, 0xbb];
     std::fs::write(project.join("sp/app/hero.png"), &png_bytes).unwrap();
@@ -4737,18 +4759,19 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
     );
     assert_eq!(img_preload["status"], 200);
     // <Image priority>, <Image lazy>, plain <img> auto-dimensions, ?inline data URI, and client component asset!
+    assert_eq!(seen["forcedExternal"], 1, "the site can opt out of CSS inlining");
     let imgs = &seen["imgs"];
-    assert_eq!(imgs["priority-img"]["width"], "40");
-    assert_eq!(imgs["priority-img"]["height"], "20");
+    assert_eq!(imgs["priority-img"]["width"], "800");
+    assert_eq!(imgs["priority-img"]["height"], "400");
     assert_eq!(imgs["priority-img"]["loading"], "eager");
     assert_eq!(imgs["priority-img"]["decoding"], "async");
     assert_eq!(imgs["priority-img"]["fetchpriority"], "high");
     assert_eq!(imgs["priority-img"]["status"], 200);
-    assert_eq!(imgs["lazy-img"]["width"], "40");
-    assert_eq!(imgs["lazy-img"]["height"], "20");
+    assert_eq!(imgs["lazy-img"]["width"], "800");
+    assert_eq!(imgs["lazy-img"]["height"], "400");
     assert_eq!(imgs["lazy-img"]["loading"], "lazy");
-    assert_eq!(imgs["plain-img"]["width"], "40");
-    assert_eq!(imgs["plain-img"]["height"], "20");
+    assert_eq!(imgs["plain-img"]["width"], "800");
+    assert_eq!(imgs["plain-img"]["height"], "400");
     assert!(
         imgs["inline-img"]["src"]
             .as_str()
@@ -4758,6 +4781,21 @@ fn modern_asset_pipeline_works_end_to_end_on_wordpress() {
     assert_eq!(imgs["client-img"]["width"], "16");
     assert_eq!(imgs["client-img"]["height"], "16");
     assert_eq!(imgs["client-img"]["status"], 200);
+    let srcset = imgs["priority-img"]["srcset"].as_str().unwrap();
+    assert!(
+        srcset.contains(".webp 480w, ") && srcset.ends_with(".png 800w"),
+        "{srcset}"
+    );
+    assert_eq!(seen["variantStatus"], 200);
+    assert_eq!(
+        seen["preloads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["as"] == "image")
+            .unwrap()["srcset"],
+        srcset
+    );
     // ?raw and ?url on CSS (without auto-enqueuing standalone.css).
     assert_eq!(seen["raw"], "hello raw text");
     assert_eq!(seen["cssUrlStatus"], 200);
@@ -5983,7 +6021,7 @@ fn docs_example_reads_in_the_browser() {
         .as_str()
         .unwrap()
         .to_string();
-    let seen = read_docs(&url);
+    let seen = read_docs(&url, false);
     let _ = Command::new("kill").arg(server.id().to_string()).output();
     let _ = server.wait();
     docs_read_as_published(&seen, &url, &url, "/");
@@ -6005,10 +6043,16 @@ fn docs_example_exports_to_a_static_site() {
     let work = tempfile::tempdir().unwrap();
     let project = work.path().join("docs");
     copy(&root().join("examples/docs"), &project);
+    // Exercise both faces of a composite font in the real export. Ahem includes the CJK test glyph.
+    std::fs::write(project.join("sp/app/font-test.ttf"), font_test_data::AHEM).unwrap();
+    let sheet = project.join("sp/app/site.css");
+    let css = std::fs::read_to_string(&sheet).unwrap();
+    std::fs::write(&sheet, format!("{css}\n@font-face {{ font-family: ExportFont; src: url('./font-test.ttf') }} .home h1 {{ font-family: ExportFont }}")).unwrap();
     let out = first()
         .args([
             "export".as_ref(),
             project.as_os_str(),
+            "--subset-fonts".as_ref(),
             "--site-url".as_ref(),
             "https://docs.example.test".as_ref(),
         ])
@@ -6037,7 +6081,7 @@ fn docs_example_exports_to_a_static_site() {
     let pages: Vec<&str> = files
         .iter()
         .map(String::as_str)
-        .filter(|f| !f.starts_with("wp-"))
+        .filter(|f| !f.starts_with("wp-") && !f.starts_with("sp-font-"))
         .collect();
     // `.spacepress-export` marks the folder as an export, the only kind of folder a later export replaces.
     assert_eq!(
@@ -6136,9 +6180,10 @@ fn docs_example_exports_to_a_static_site() {
         .as_str()
         .unwrap()
         .to_string();
-    let seen = read_docs(&url);
+    let seen = read_docs(&url, true);
     let _ = server.kill();
     let _ = server.wait();
+    assert_eq!(seen["fontSubset"], serde_json::json!([true, false, true]), "{seen}");
     docs_read_as_published(&seen, &url, "https://docs.example.test", "");
     // Below a path, as a GitHub Pages project site serves it: every same-site URL starts with it.
     let base = work.path().join("base");
@@ -6472,10 +6517,11 @@ fn drive_store_example_sells_on_wordpress() {
 }
 
 /// examples/docs in Chromium as an anonymous visitor (tests/differential/client/docs.mjs).
-fn read_docs(url: &str) -> serde_json::Value {
+fn read_docs(url: &str, check_font_subset: bool) -> serde_json::Value {
     let out = Command::new("node")
         .arg(root().join("tests/differential/client/docs.mjs"))
         .arg(url)
+        .args(check_font_subset.then_some("--font-subset"))
         .output()
         .unwrap();
     assert!(

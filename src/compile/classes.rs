@@ -430,7 +430,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
                     }
                     format!("\\SpacePressApp\\{helper}($__sp_this)")
                 }
-                None => "\\SpacePress\\Js::undefined()".into(),
+                None => "\\SpacePress\\JsUndefined::Value".into(),
             };
             match name {
                 Some(name) if name.starts_with('#') => {
@@ -993,7 +993,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
             let tmp = self.tmp_var();
             return Ok(Out::atom(
                 format!(
-                    "(\\SpacePress\\Js::isNullish({tmp} = {}) ? \\SpacePress\\Js::undefined() : {})",
+                    "(\\SpacePress\\Js::isNullish({tmp} = {}) ? \\SpacePress\\JsUndefined::Value : {})",
                     receiver.php,
                     read(&tmp)
                 ),
@@ -1069,7 +1069,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
             let tmp = self.tmp_var();
             return Ok(Out::atom(
                 format!(
-                    "(\\SpacePress\\Js::isNullish({tmp} = {}) ? \\SpacePress\\Js::undefined() : {})",
+                    "(\\SpacePress\\Js::isNullish({tmp} = {}) ? \\SpacePress\\JsUndefined::Value : {})",
                     receiver.php,
                     call(&tmp)
                 ),
@@ -1120,7 +1120,7 @@ impl<'a, 'p> Compiler<'a, 'p> {
         let tmp = self.tmp_var();
         Ok(Out::atom(
             format!(
-                "(({tmp} = \\SpacePressApp\\{found}) === \\SpacePress\\JsClass::absent() ? \\SpacePress\\Js::undefined() : {tmp})"
+                "(({tmp} = \\SpacePressApp\\{found}) === \\SpacePress\\JsClass::absent() ? \\SpacePress\\JsUndefined::Value : {tmp})"
             ),
             ty,
         ))

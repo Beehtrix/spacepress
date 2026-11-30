@@ -1,4 +1,8 @@
 <?php
-// The templates' `primary` menu location. SpacePress has no menu() builder yet, so a theme location is
-// the one piece of setup left in PHP; it goes when SpacePress can declare menu locations.
-add_action( 'after_setup_theme', static fn () => register_nav_menu( 'primary', 'Primary navigation' ) );
+// Register the menu locations declared by the pinned seed on this disposable WordPress site.
+add_action(
+	'after_setup_theme',
+	static function () {
+		register_nav_menus( get_option( 'sp_official_menu_locations', array( 'primary' => 'Primary navigation' ) ) );
+	}
+);

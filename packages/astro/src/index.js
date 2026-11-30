@@ -265,8 +265,11 @@ export function spLoader(kind, options = {}) {
   return {
     name: "@spacepress/astro",
     async createSchema() {
-      const info = await connect(options).kind(kind);
-      return { schema: zodSchema(info, options), types: tsTypes(info, options) };
+      const connection = connect(options);
+      const info = await connection.kind(kind);
+      const { kinds } = await connection.describe();
+      const fields = rowFields(info, kinds, withOf(info, options));
+      return { schema: zodRow(fields), types: `export type Entry = ${tsRow(fields)};\n` };
     },
     async load(context) {
       const connection = connect(options);
@@ -274,13 +277,15 @@ export function spLoader(kind, options = {}) {
       if (!info.sp && nonEmpty(options.with)) throw builtinFilter(info);
       if (info.sp && nonEmpty(options.query)) throw new Error("@spacepress/astro: `query` is for WordPress's own kinds; a SpacePress kind takes `where`");
       const query = { where: whereOf(info, options), with: withOf(info, options) };
-      const key = JSON.stringify([connection.site, kind, query, typeof options.id === "function" ? String(options.id) : options.id ?? null]);
+      const attachHtml = options.rendered !== "never";
+      const key = JSON.stringify([connection.site, kind, query, typeof options.id === "function" ? String(options.id) : options.id ?? null, ...(attachHtml ? [] : ["without-rendered-body"])]);
       let saved = null;
       try {
         saved = JSON.parse(context.meta.get(STATE) ?? "null");
       } catch {
         saved = null;
       }
+      if (saved && saved.key !== key) context.meta.delete(STATE);
       const result = info.sp
         ? await syncPages(connection, info, query, saved?.key === key ? saved.pages : null, context.store, options)
         : { rows: await readAll(connection, info, options), pages: null, unchanged: 0, total: 0 };
@@ -297,11 +302,11 @@ export function spLoader(kind, options = {}) {
         if (owner.has(id)) continue;
         owner.set(id, pk);
         keep.add(id);
-        const digest = context.generateDigest(row);
+        const digest = context.generateDigest(attachHtml ? row : ["without-rendered-body", row]);
         if (context.store.get(id)?.digest === digest) continue;
         writes.push({ id, row, digest });
       }
-      const html = await renderedHtml(connection, info, writes.map((w) => w.row[info.primaryKey]));
+      const html = attachHtml ? await renderedHtml(connection, info, writes.map((w) => w.row[info.primaryKey])) : new Map();
       for (const w of writes) {
         const data = await context.parseData({ id: w.id, data: w.row });
         const rendered = html.has(w.row[info.primaryKey]) ? { html: html.get(w.row[info.primaryKey]) } : undefined;
@@ -430,8 +435,7 @@ async function syncPages(connection, info, query, saved, store, options) {
 
 const media = () => z.looseObject({ id: z.number(), url: z.string() });
 
-function zodColumn(col, expanded) {
-  if (expanded) return z.unknown();
+function zodColumn(col) {
   let s;
   switch (col.type) {
     case "integer":
@@ -471,23 +475,45 @@ function zodColumn(col, expanded) {
   return s;
 }
 
-function expandedFields(info, options) {
-  return new Set(Object.keys(options.with ?? {}).filter((k) => !info.media.includes(k)));
+/** Apply the same include/exclude column projection as Db::project. Requested expansions
+ * survive projection. Each child gets only the media and relations requested at its own level. */
+function rowFields(info, kinds, expansions, projection = {}) {
+  if (!info.sp) return [{ name: "id", col: { type: "integer", notNull: true } }];
+  const include = Object.values(projection).some((value) => value === true);
+  const fields = [];
+  for (const name of new Set([...Object.keys(info.columns), ...Object.keys(expansions)])) {
+    const col = Object.hasOwn(info.columns, name) ? info.columns[name] : undefined;
+    const request = Object.hasOwn(expansions, name) ? expansions[name] : undefined;
+    if (!request && (include ? projection[name] !== true : projection[name] === false)) continue;
+    const rel = Object.hasOwn(info.relations, name) ? info.relations[name] : undefined;
+    if (request && rel) {
+      const target = kinds[rel.collection];
+      // Older sites can describe a relation without publishing the target kind's columns.
+      const children = target ? rowFields(kindInfo(rel.collection, target), kinds, request.with ?? {}, request.columns ?? {}) : undefined;
+      fields.push({ name, col, relation: rel.kind, children });
+    } else if (col) {
+      fields.push({ name, col, mediaExpanded: request === true });
+    }
+  }
+  return fields;
 }
 
-/** A Zod schema for the kind's rows (extra keys pass, so `with` relations and new fields survive). */
-export function zodSchema(info, options = {}) {
-  if (!info.sp) return z.looseObject({ id: z.number() });
-  const expanded = expandedFields(info, options);
-  const shape = {};
-  for (const [name, col] of Object.entries(info.columns)) shape[name] = zodColumn(col, expanded.has(name));
-  return z.looseObject(shape);
+function zodRow(fields) {
+  return z.looseObject(Object.fromEntries(fields.map(({ name, col, relation, children }) => {
+    if (!relation) return [name, zodColumn(col)];
+    const child = children ? zodRow(children) : z.looseObject({});
+    const value = relation === "many" ? z.array(child) : child.nullable();
+    return [name, col?.access ? value.optional() : value];
+  })));
+}
+
+export function zodSchema(info, options = {}, kinds = {}) {
+  return zodRow(rowFields(info, kinds, withOf(info, options)));
 }
 
 const MEDIA_TS = "{ id: number; url: string; mime: string; width: number | null; height: number | null; alt: string | null; sizes: Record<string, { url: string; width: number; height: number }>; [key: string]: unknown }";
 
-function tsColumn(col, expanded, mediaExpanded) {
-  if (expanded) return "unknown";
+function tsColumn(col, mediaExpanded) {
   const m = mediaExpanded ? MEDIA_TS : "number";
   let t;
   switch (col.type) {
@@ -526,13 +552,24 @@ function tsColumn(col, expanded, mediaExpanded) {
   return col.notNull ? t : `${t} | null`;
 }
 
-/** The TypeScript type Astro writes for the collection's entries (`createSchema().types`). */
-export function tsTypes(info, options = {}) {
-  if (!info.sp) return "export type Entry = { id: number; [key: string]: unknown };\n";
-  const expanded = expandedFields(info, options);
-  const fields = Object.entries(info.columns).map(([name, col]) =>
-    `  ${/^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name)}${col.access ? "?" : ""}: ${tsColumn(col, expanded.has(name), options.media !== false)};`);
-  return `// The rows of the SpacePress kind '${info.name}', as its site describes them.\nexport type Entry = {\n${fields.join("\n")}\n  [key: string]: unknown;\n};\n`;
+function tsRow(fields) {
+  const lines = fields.map(({ name, col, relation, children, mediaExpanded }) => {
+    let type;
+    if (relation) {
+      const child = children ? tsRow(children) : "Record<string, unknown>";
+      type = relation === "many" ? `${child}[]` : `${child} | null`;
+    } else {
+      type = tsColumn(col, mediaExpanded);
+    }
+    const key = /^[A-Za-z_$][\w$]*$/.test(name) ? name : JSON.stringify(name);
+    return `${key}${col?.access ? "?" : ""}: ${type};`;
+  });
+  return `{\n${[...lines, "[key: string]: unknown;"].join("\n").replace(/^/gm, "  ")}\n}`;
+}
+
+/** The TypeScript type Astro writes for the collection's entries (createSchema().types). */
+export function tsTypes(info, options = {}, kinds = {}) {
+  return `export type Entry = ${tsRow(rowFields(info, kinds, withOf(info, options)))};\n`;
 }
 
 // ---------------------------------------------------------------------------------------------

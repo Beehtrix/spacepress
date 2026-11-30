@@ -4,6 +4,7 @@ export {};
 
 declare module "spacepress/app" {
   interface Routes {
+    "api/recipe-archive": { path: `/api/recipe-archive`; params: {  } };
     "api/registration": { path: `/api/registration`; params: {  } };
     "api/schedule": { path: `/api/schedule`; params: {  } };
     "events/[slug]": { path: `/events/${string}`; params: { slug: string }; item: import("spacepress").RegisteredKinds extends { events: { $inferSelect: infer R } } ? R : Record<string, unknown> };

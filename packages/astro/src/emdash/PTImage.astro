@@ -1,0 +1,14 @@
+---
+import Image from './Image.astro';
+import { sanitizeHref } from './href.js';
+interface Props { node: { asset?: { url?: string; _ref?: string }; alt?: string; caption?: string; width?: number; height?: number;
+  displayWidth?: number; displayHeight?: number; link?: string | { href: string; blank?: boolean } }; sizes?: string }
+const { node, sizes } = Astro.props;
+const link = typeof node.link === 'string' ? { href: node.link } : node.link;
+const href = link?.href && sanitizeHref(link.href);
+const image = node.asset && { src: node.asset.url, id: node.asset._ref, alt: node.alt, width: node.width, height: node.height };
+const target = href && !href.startsWith('#') && link?.blank ? '_blank' : undefined;
+---
+{image && <figure>{href ? <a href={href} target={target} rel={target && 'noopener noreferrer'}><Image image={image} width={node.displayWidth} height={node.displayHeight} sizes={sizes} /></a>
+  : <Image image={image} width={node.displayWidth} height={node.displayHeight} sizes={sizes} />}
+{node.caption && <figcaption>{node.caption}</figcaption>}</figure>}

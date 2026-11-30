@@ -2,8 +2,11 @@
 declare(strict_types=1);
 $path        = trim( (string) wp_parse_url( $_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH ), '/' );
 $page        = max( 1, (int) ( $_GET['page'] ?? 1 ) );
+$blogArchive = 'posts' === $path && 'blog' === zp_mode();
 $query       = null;
 $entry       = null;
+$cursor      = '';
+$nextCursor  = null;
 $title       = get_bloginfo( 'name' );
 $description = get_bloginfo( 'description' );
 $notFound    = false;
@@ -25,6 +28,11 @@ if ( 'rss.xml' === $path ) {
 }
 if ( '' === $path && zp_mode() === 'blank' ) {
 	$title = 'Welcome to SpacePress';
+} elseif ( $blogArchive ) {
+	$title = 'All posts';
+	$cursor = is_string( $_GET['cursor'] ?? '' ) ? wp_unslash( $_GET['cursor'] ?? '' ) : 'invalid';
+	[$query, $nextCursor] = zp_blog_archive( $cursor, $page );
+	$notFound = null === $query;
 } elseif ( '' === $path || 'posts' === $path ) {
 	$title = '' === $path ? get_bloginfo( 'name' ) : 'All posts';
 	$query = zp_query(
@@ -68,30 +76,40 @@ if ( '' === $path && zp_mode() === 'blank' ) {
 	$slug = null;
 	if ( preg_match( '~^posts/([^/]+)$~', $path, $match ) ) {
 		$kind = 'posts';
-		$slug = $match[1]; } elseif ( zp_mode() === 'blog' && preg_match( '~^pages/([^/]+)$~', $path, $match ) ) {
+		$slug = $match[1];
+	} elseif ( zp_mode() === 'blog' && preg_match( '~^pages/([^/]+)$~', $path, $match ) ) {
 		$kind = 'pages';
-		$slug = $match[1]; } elseif ( zp_mode() !== 'blog' && ! str_contains( $path, '/' ) ) {
-			$kind = 'pages';
-			$slug = $path; }
-		if ( null !== $kind ) {
+		$slug = $match[1];
+	} elseif ( zp_mode() !== 'blog' && ! str_contains( $path, '/' ) ) {
+		$kind = 'pages';
+		$slug = $path;
+	}
+	if ( null !== $kind ) {
+		$slug  = sanitize_title( rawurldecode( $slug ) );
+		$shown = get_queried_object();
+		if ( $shown instanceof WP_Post && $shown->post_type === zp_type( $kind ) && $shown->post_name === $slug && 'publish' === $shown->post_status ) {
+			// The main query already carries any signed staged preview of this item.
+			$entry = $shown;
+		} else {
 			$entry = zp_query(
 				array(
 					'post_type'      => zp_type( $kind ),
-					'name'           => sanitize_title( rawurldecode( $slug ) ),
+					'name'           => $slug,
 					'has_password'   => null,
 					'posts_per_page' => 1,
 					'no_found_rows'  => true,
 				)
 			)->posts[0] ?? null;
 		}
-		if ( $entry ) {
-			$title = get_the_title( $entry );
-			if ( ! post_password_required( $entry ) ) {
-				$description = (string) get_post_meta( $entry->ID, 'sp_seoDescription', true ) ?: zp_excerpt( $entry );
-			}
-		} else {
-			$notFound = true;
+	}
+	if ( $entry ) {
+		$title = get_the_title( $entry );
+		if ( ! post_password_required( $entry ) ) {
+			$description = (string) get_post_meta( $entry->ID, 'sp_seoDescription', true ) ?: zp_excerpt( $entry );
 		}
+	} else {
+		$notFound = true;
+	}
 }
 $GLOBALS['wp_query']->is_404 = $notFound;
 if ( $notFound ) {
@@ -100,17 +118,49 @@ if ( $notFound ) {
 } else {
 	status_header( 200 );
 }
-	$seoTitle = $entry && ! post_password_required( $entry ) ? (string) get_post_meta( $entry->ID, 'sp_seoTitle', true ) : '';
-	$accent   = sanitize_hex_color( get_theme_mod( 'sp_accent', '#355e42' ) ) ?: '#355e42';
+$canonical = $entry && zp_mode() === 'blog' ? get_permalink( $entry ) : home_url( '/' . $path );
+$seoTitle = $entry && ! post_password_required( $entry ) ? (string) get_post_meta( $entry->ID, 'sp_seoTitle', true ) : '';
+$accent   = sanitize_hex_color( get_theme_mod( 'sp_accent', '#355e42' ) ) ?: '#355e42';
 ?><!doctype html>
 <html <?php language_attributes(); ?>>
 <head>
 <meta charset="<?php bloginfo( 'charset' ); ?>"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?php echo esc_html( ( $seoTitle ? $seoTitle : $title ) . ' — ' . get_bloginfo( 'name' ) ); ?></title>
 <meta name="description" content="<?php echo esc_attr( $description ); ?>">
-<link rel="canonical" href="<?php echo esc_url( home_url( '/' . $path ) ); ?>">
+<link rel="canonical" href="<?php echo esc_url( $canonical ); ?>">
 <link rel="alternate" type="application/rss+xml" title="RSS" href="<?php echo esc_url( home_url( '/rss.xml' ) ); ?>">
-<?php wp_head(); ?>
+<?php if ( $entry && ! post_password_required( $entry ) ) :
+	$headline  = $seoTitle ?: $title;
+	$isStory   = $entry->post_type === zp_type( 'posts' );
+	$image     = wp_get_attachment_image_url( zp_cover( $entry ), 'full' );
+	?>
+<meta property="og:type" content="<?php echo $isStory ? 'article' : 'website'; ?>">
+<meta property="og:url" content="<?php echo esc_url( $canonical ); ?>">
+<meta property="og:title" content="<?php echo esc_attr( $headline ); ?>">
+<meta property="og:description" content="<?php echo esc_attr( $description ); ?>">
+<?php if ( $image ) : ?><meta property="og:image" content="<?php echo esc_url( $image ); ?>"><?php endif; ?>
+<?php if ( $isStory ) :
+	$article = array(
+		'@context'      => 'https://schema.org',
+		'@type'         => 'BlogPosting',
+		'headline'      => $headline,
+		'description'   => $description,
+		'url'           => $canonical,
+		'datePublished' => get_post_time( DATE_W3C, true, $entry ),
+		'dateModified'  => get_post_modified_time( DATE_W3C, true, $entry ),
+		'author'        => array_map( static fn ( $name ) => array( '@type' => 'Person', 'name' => $name ), zp_authors( $entry ) ),
+	);
+	if ( $image ) {
+		$article['image'] = $image;
+	}
+	?>
+<script type="application/ld+json"><?php echo wp_json_encode( $article, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT ); ?></script>
+<?php
+endif;
+endif;
+remove_action( 'wp_head', 'rel_canonical' );
+wp_head();
+?>
 <style>:root{--accent:<?php echo esc_html( $accent ); ?>}</style>
 </head>
 <body <?php body_class( 'publication-' . zp_mode() ); ?>><?php wp_body_open(); ?>
@@ -142,10 +192,10 @@ elseif ( $entry ) :
 	$GLOBALS['post'] = $entry;
 	setup_postdata( $entry );
 	?>
-<div class="reading-layout"><article class="story">
+<div class="reading-layout<?php echo $entry->post_type === zp_type( 'pages' ) && 'Full Width' === get_post_meta( $entry->ID, 'sp_template', true ) ? ' full-width' : ''; ?>"><article class="story">
 <header class="intro"><p class="eyebrow"><?php echo in_array( $entry->post_type, array( 'sp_posts', 'post' ), true ) ? 'Story' : 'Page'; ?></p><h1><?php echo esc_html( $title ); ?></h1>
 <?php if ( ! post_password_required( $entry ) && in_array( $entry->post_type, array( 'sp_posts', 'post' ), true ) ) : ?>
-<p class="byline"><?php echo esc_html( get_the_author_meta( 'display_name', (int) $entry->post_author ) ); ?> · <?php echo esc_html( get_the_date( '', $entry ) ); ?> · <?php echo max( 1, (int) ceil( str_word_count( wp_strip_all_tags( $entry->post_content ) ) / 200 ) ); ?> min read</p>
+<p class="byline"><?php $byline = zp_byline( $entry ); echo '' !== $byline ? esc_html( $byline ) . ' · ' : ''; ?><?php echo esc_html( get_the_date( '', $entry ) ); ?> · <?php echo max( 1, (int) ceil( str_word_count( wp_strip_all_tags( $entry->post_content ) ) / 200 ) ); ?> min read</p>
 <?php
 		zp_terms( $entry, 'category' );
 		zp_terms( $entry, 'post_tag' );
@@ -203,7 +253,13 @@ endif;
 	}
 	?>
 </div>
-<?php if ( $query && $query->max_num_pages > 1 ) : ?>
+<?php if ( $blogArchive && ( null !== $nextCursor || '' !== $cursor || $page > 1 ) ) : ?>
+<nav class="pagination" aria-label="Pagination">
+<?php if ( '' !== $cursor ) : ?><a href="<?php echo esc_url( home_url( '/posts' ) ); ?>">First page</a><?php elseif ( $page > 1 ) : ?>
+<a rel="prev" href="<?php echo esc_url( add_query_arg( 'page', $page - 1, home_url( '/posts' ) ) ); ?>">Newer posts</a><?php endif; ?>
+<?php if ( null !== $nextCursor ) : ?><a rel="next" href="<?php echo esc_url( add_query_arg( 'cursor', $nextCursor, home_url( '/posts' ) ) ); ?>">Older posts</a><?php endif; ?>
+</nav>
+<?php elseif ( $query && $query->max_num_pages > 1 ) : ?>
 <nav class="pagination" aria-label="Pagination">
 <?php
 		if ( $page > 1 ) :

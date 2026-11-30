@@ -177,7 +177,7 @@ jobs:
         run: |
           npm ci --prefix packages/astro --ignore-scripts --no-audit --no-fund
           tsc -p packages/astro
-          node --test packages/astro/test/loader.test.mjs packages/astro/test/paging.test.mjs packages/astro/test/emdash.test.mjs
+          node --test packages/astro/test/loader.test.mjs packages/astro/test/paging.test.mjs packages/astro/test/emdash*.test.mjs
       # examples/garden and its Astro twin render the same pages (Chromium from the slow shard's setup).
       - name: Astro twin example
         if: matrix.shard == 'rest'
@@ -196,7 +196,7 @@ jobs:
         run: |
           npm ci --prefix tests/differential/client --ignore-scripts --no-audit --no-fund
           npx --prefix tests/differential/client playwright-core install --with-deps chromium-headless-shell
-          node --test migrate/astro/example/migrated.test.mjs
+          node --test migrate/astro/example/migrated.test.mjs migrate/astro/example/templates.test.mjs
       - name: Scaffolder on WordPress
         if: matrix.shard == 'rest'
         env:

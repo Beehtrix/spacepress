@@ -1,0 +1,10 @@
+---
+import { resolveMedia } from './client.js';
+interface Props { value?: string | Record<string, unknown> | null; [attribute: string]: unknown }
+const { value, format, ...attrs } = Astro.props;
+const media = await resolveMedia(value);
+const mime = media?.mimeType ?? '';
+---
+{media && (mime.startsWith('audio/') ? <audio controls preload="metadata" src={media.src} {...attrs} /> :
+  mime.startsWith('video/') ? <video controls playsinline preload="metadata" src={media.src} width={media.width} height={media.height} {...attrs} /> :
+  <img loading="lazy" decoding="async" src={media.src} srcset={media.srcset} alt={media.alt ?? ''} width={media.width} height={media.height} {...attrs} />)}

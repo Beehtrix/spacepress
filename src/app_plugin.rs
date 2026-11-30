@@ -45,8 +45,27 @@ pub(crate) fn package(
         manifest.insert(path.clone(), crate::hex(&Sha256::digest(bytes)[..6]));
     }
 
-    let schema_php = crate::schema_php::render(&built.schema);
-    let files = build_files(built, &built.schema, &schema_php, migrations, public, &manifest);
+    let mut variants = crate::assets::responsive::Variants::new();
+    for (file, meta) in &built.schema.assets_meta {
+        if let Some(bytes) = built.schema.assets.get(file)
+            && let Some(images) = crate::assets::responsive::generate(file, bytes, meta)
+        {
+            variants.insert(file.clone(), images);
+        }
+    }
+    let schema_php = crate::schema_php::render_with_variants(&built.schema, &variants);
+    let mut files = build_files(built, &built.schema, &schema_php, migrations, public, &manifest);
+    for image in variants.into_values().flatten() {
+        files.push((
+            format!(
+                "spacepress-app-{}/{}/{}",
+                built.schema.name,
+                crate::assets::DIR,
+                image.file
+            ),
+            image.bytes,
+        ));
+    }
     (schema_php, files)
 }
 
@@ -122,6 +141,9 @@ fn build_files(
     }
     // Compiled `"use client"` stores, which the page loads as script modules (generator B).
     for island in schema.islands.values() {
+        if let Some((file, source)) = &island.entry {
+            files.push((at(&format!("sp/app/client/{file}")), source.as_bytes().to_vec()));
+        }
         files.push((
             at(&format!("sp/app/client/{}", island.file)),
             island.shipped.as_bytes().to_vec(),

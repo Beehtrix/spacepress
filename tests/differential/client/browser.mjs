@@ -6,6 +6,7 @@
 // classes style the element, and that
 // reactive lists and conditionals re-render from their templates. Prints JSON.
 import { createRequire } from "node:module";
+import { checkDeferredIslands } from "./deferred-islands.mjs";
 import { chromiumPath } from "./chromium.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright-core");
@@ -202,6 +203,7 @@ try {
     me: await signedIn.evaluate(async () => (await (await import("@spacepress/client")).createClient().auth.me())?.name ?? null),
   };
   await signedIn.close();
+  await checkDeferredIslands(browser, url);
   const liveRequests = requests.filter((r) => decodeURIComponent(r).replace(/[?&].*$/, "").endsWith("/_live") || decodeURIComponent(r).includes("rest_route=/spacepress/v1/_live")).length;
   process.stdout.write(JSON.stringify({ abilityRuns, refused, signed, live: { before: liveBefore, loading: loadingAttr, write: write.status, after: liveAfter, polled: liveRequests > 0 }, client, before, after, hydration, output, items, seen, ref, later, toggleBefore, toggleAfter, shelfSteps, kept, warnings, responses }));
 } finally {

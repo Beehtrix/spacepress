@@ -1,5 +1,5 @@
 import { adminDashboard, adminScreen, adminWidget, cron, item, mutation, query } from "spacepress";
-import { db, HttpError, mail } from "spacepress/server";
+import { db, HttpError, mail, parseCsv } from "spacepress/server";
 import {
   abilities, get_current_user_id, get_option, get_permalink, get_post, get_userdata, sanitize_text_field,
   wp_insert_post,
@@ -34,7 +34,7 @@ export const bookSeats = mutation({ access: "authenticated" }, async ({ eventId,
   }
   const existing = await db.query.registrations.findFirst({ where: { eventId, memberId: member.id } });
   if (existing) throw new HttpError(409, "already_registered", "You already have a reservation.");
-  const allergens = (allergies ?? "").split(",").map((entry) => sanitize_text_field(entry)).filter((entry) => entry !== "");
+  const allergens = parseCsv(allergies ?? "", ",").flat().map((entry) => sanitize_text_field(entry)).filter((entry) => entry !== "");
   const [booking] = await db.insert(registrations)
     .values({ eventId, memberId: member.id, seats, preferences: { allergens } }).returning();
   if (!booking) throw new HttpError(500, "internal", "The reservation could not be saved.");

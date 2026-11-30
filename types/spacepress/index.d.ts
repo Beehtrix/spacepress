@@ -1793,7 +1793,13 @@ export interface MailMessage {
 
 export interface EnvValue { readonly [envBrand]: true }
 export declare function env(name: string): EnvValue;
-export interface Webhook { url: EnvValue | string; secret: EnvValue; events: WebhookEvent[] }
+export interface Webhook {
+  url: EnvValue | string;
+  secret: EnvValue;
+  /** Adds an Authorization header to signed deliveries. Resolved at delivery time. */
+  bearerToken?: EnvValue;
+  events: WebhookEvent[];
+}
 export type WebhookEvent = `${string}.created` | `${string}.updated` | `${string}.deleted` | "*";
 export type FileRule = AccessShorthand | "owner" | ((ctx: AccessCtx) => Awaitable<boolean>);
 export interface PrivateFileInfo {

@@ -1,0 +1,10 @@
+---
+import { pageFragments } from './client.js';
+import { requestContext } from "./context.js";
+import type { PublicPageContext } from 'emdash/page';
+interface Props { page: PublicPageContext }
+const editorUrl = requestContext.getStore()?.editorUrl;
+const fragments = await pageFragments(Astro.props.page);
+---
+<Fragment set:html={fragments.bodyEnd} />
+{editorUrl && <a href={editorUrl} rel="noreferrer">Edit in WordPress</a>}

@@ -1,0 +1,1 @@
+These public presentation components and their helpers come from [EmDash 1.4.0](https://github.com/emdash-cms/emdash/tree/1824902c0c383c052b623528799427b8a5ff75d0/packages/core/src). They render stored content without loading the EmDash database, admin, or plugin runtime. The accompanying MIT license applies.

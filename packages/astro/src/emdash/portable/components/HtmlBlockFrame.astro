@@ -1,0 +1,60 @@
+---
+/**
+ * Sandboxed frame for an isolated HTML block. Its height follows the content.
+ */
+import { HTML_BLOCK_FRAME_SANDBOX, buildHtmlBlockFrame, htmlBlockFrameSrc } from "../utils/html-block";
+
+export interface Props {
+	html: string;
+	css: string;
+	js: string;
+}
+
+// The document is a data: URL, not srcdoc: a srcdoc frame's base URL is the page's full URL, which
+// author scripts could read. The percent-encoding also keeps `<`, `>` and `"` out of the page's
+// text, where middleware searching for `</body>` could otherwise match inside the attribute.
+const src = htmlBlockFrameSrc(buildHtmlBlockFrame({ ...Astro.props, base: `${(Astro.site ?? Astro.url).origin}/` }));
+const frame = `<iframe class="emdash-html-block" data-emdash-html-block src="${src}" sandbox="${HTML_BLOCK_FRAME_SANDBOX}" title="Embedded HTML"></iframe>`;
+---
+
+<Fragment set:html={frame} />
+
+<script>
+	import {
+		HTML_BLOCK_FRAME_MAX_HEIGHT,
+		HTML_BLOCK_FRAME_MESSAGE,
+	} from "../utils/html-block";
+
+	const frames = () =>
+		document.querySelectorAll<HTMLIFrameElement>("iframe[data-emdash-html-block]");
+
+	window.addEventListener("message", (event) => {
+		const data: unknown = event.data;
+		if (typeof data !== "object" || data === null) return;
+		if (!("type" in data) || data.type !== HTML_BLOCK_FRAME_MESSAGE) return;
+		if (!("height" in data) || typeof data.height !== "number" || !Number.isFinite(data.height)) {
+			return;
+		}
+		const height = Math.min(Math.max(data.height, 0), HTML_BLOCK_FRAME_MAX_HEIGHT);
+		for (const frame of frames()) {
+			if (frame.contentWindow === event.source) {
+				frame.style.height = `${height}px`;
+				return;
+			}
+		}
+	});
+
+	// Frames can load before this module runs, so ask each one for its height.
+	for (const frame of frames()) {
+		frame.contentWindow?.postMessage({ type: HTML_BLOCK_FRAME_MESSAGE }, "*");
+	}
+</script>
+
+<style is:global>
+	iframe[data-emdash-html-block] {
+		display: block;
+		width: 100%;
+		border: 0;
+		margin: 1.5rem 0;
+	}
+</style>

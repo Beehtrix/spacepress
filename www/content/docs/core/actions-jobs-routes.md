@@ -53,7 +53,11 @@ export const checksum = query({}, ({ text }: { text: string }) => {
 });
 ```
 
+Use `isUtf8(bytes)` or `isAscii(bytes)` from `node:buffer` to validate an upload before decoding it. Both check the selected bytes of a Buffer or typed-array view, or the full contents of an ArrayBuffer.
+
 Module results are checked JavaScript values. Use a scalar assertion such as `as string` to check a value in typed code. Encode bytes as hex or base64 before returning them from a handler.
+
+For Bun-style binary operations, import `bytes` from `spacepress/server`. `bytes.xxHash32(input, seed?)` returns an unsigned 32-bit checksum and accepts an unsigned 32-bit integer seed. Use `bytes.deflateSync` and `bytes.inflateSync` for raw DEFLATE, or `bytes.gzipSync` and `bytes.gunzipSync` for gzip. They take a string, ArrayBuffer, or byte view and return a plain Uint8Array. Compression uses default settings, decompression reads one stream, and output is capped at 16 MiB. Use `node:zlib` for compression options and concatenated gzip members.
 
 RSA-PSS and OAEP digests other than SHA-1 require PHP 8.5. The compatibility reference lists the supported operations, input limits, and differences from Node. [Tested compiler compatibility](/docs/reference/language-support#node-modules)
 
@@ -140,3 +144,36 @@ export const attachments = files({
 - Islands upload with [`uploadFile("attachments", file)`](/docs/core/pages-and-islands#upload-a-file-from-an-island); external clients use `client.files.attachments.upload(file)`.
 - Loading a `file(bucket)` column through `with` gives a signed URL that lasts 5 minutes.
 - Hooks, queries, mutations, routes and jobs read files directly: `await attachments.get(id)` returns the metadata and a signed URL (or `null`), `await attachments.readText(id)` the UTF-8 text, and `await attachments.readBase64(id)` the bytes as base64, up to 16 MiB. Access rules can't read files.
+
+## Reading CSV and decimal amounts
+
+Import the helpers from `spacepress/server` and call them inside a server function. For example, a semicolon-delimited price list can use commas for decimal fractions.
+
+```ts
+import { query } from "spacepress";
+import { parseCsv, parseMinorUnits, formatMinorUnits, HttpError } from "spacepress/server";
+import type { MoneyFormat } from "spacepress/server";
+
+const euros: MoneyFormat = { scale: 2, decimalSeparator: ",", groupSeparator: "." };
+
+export const previewPrices = query({ access: "editor" }, async ({ text }: { text: string }) => {
+  return parseCsv(text, ";").map((row) => {
+    const [label, price] = row;
+    if (row.length !== 2 || !label || price === undefined) {
+      throw new HttpError(422, "invalid_input", "Each row needs a label and a price.");
+    }
+    const minor = parseMinorUnits(price, euros);
+    return { label, minor, display: formatMinorUnits(minor, euros) };
+  });
+});
+```
+
+`parseCsv(text, delimiter)` returns all records as `string[][]`, including any header. Pass a one-byte delimiter such as a comma, semicolon, pipe or tab. A double quote, carriage return, line feed or NUL is invalid. The reader skips an initial UTF-8 BOM and accepts LF and CRLF record endings. Inside a double-quoted cell, delimiters and line endings are data. Write `""` for a literal quote. A backslash is ordinary data. Empty and trailing cells are empty strings. An empty document has zero records, and a blank record has one empty cell.
+
+The input limit is 262,144 bytes (256 KiB), including the BOM. The result can contain up to 4,096 records and 65,536 cells in total. Exceeding any limit or using an invalid delimiter throws `HttpError` with status `422` and code `invalid_input`. The reader follows PHP's permissive `fgetcsv` quoting rules. In particular, an open quote can consume the rest of the document as one field. Validate column counts and required headers in the caller. As with other handler validation errors, an `HttpError` propagates out of the handler.
+
+`parseMinorUnits(text, format)` accepts ASCII digits, an optional leading sign, and up to `scale` fractional digits. The integer part needs at least one digit. For example, `"-1.234,5"` with the format above gives `-123450`. Grouping is optional on input. When present, the first group has one through three digits and each later group has three. Currency symbols, exponents, and excess fractional digits cause `invalid_input`. Spaces are allowed only as configured group separators. Input is limited to 256 bytes.
+
+`formatMinorUnits(minorUnits, format)` prints exactly `scale` fractional digits and inserts the configured grouping separator. With the same format, `-123450` gives `"-1.234,50"`. Set `scale` to an integer from 0 through 12. Use a period or comma for `decimalSeparator`. Set `groupSeparator` to an empty string to disable grouping, or use a distinct period, comma, straight or curly apostrophe (U+2019), space, nonbreaking space (U+00A0), or narrow nonbreaking space (U+202F).
+
+Both money helpers throw `HttpError` with status `422` and code `invalid_input` for an invalid amount or format. Minor units must fit in the inclusive range from `-(2**53 - 1)` through `2**53 - 1`. Formatting also requires a whole number.

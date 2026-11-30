@@ -141,6 +141,7 @@ function mailbox( WpSite $site ): array {
 $paths  = array(
 	'/'                  => array( '/', 'Workshops' ),
 	'api/registration'   => array( '/api/registration?workshop=bread-basics', '' ),
+	'api/recipe-archive' => array( '/api/recipe-archive', '' ),
 	'api/schedule'       => array( '/api/schedule?kitchen=annex', '"kitchen":"annex"' ),
 	'events/[slug]'      => array( '/events/bread-basics/', 'Bread basics' ),
 	'journal/[slug]'     => array( '/journal/feeding-a-starter/', 'Feeding a starter' ),
@@ -166,11 +167,11 @@ sort( $covered );
 eq( 'every compiled route has an HTTP case', $covered, $routes );
 foreach ( $paths as $id => [$path, $marker] ) {
 	$status = match ( $id ) {
-		'api/registration' => 401,
+		'api/registration', 'api/recipe-archive' => 401,
 		'kitchen.start' => 301,
 		default => 200,
 	};
-	[$actual, $body, $response] = visit( $path, array(), 'api/registration' === $id ? '{}' : null, 'staff' === $id ? 'host' : null );
+	[$actual, $body, $response] = visit( $path, array(), in_array( $id, array( 'api/registration', 'api/recipe-archive' ), true ) ? '{}' : null, 'staff' === $id ? 'host' : null );
 	eq( "$id returns $status", $actual, $status );
 	if ( '' !== $marker ) {
 		check( "$id renders $marker", str_contains( $body, $marker ), substr( strip_tags( $body ), 0, 300 ) );
@@ -223,6 +224,21 @@ eq(
 	array( $listed['title'] ?? null, $listed['summary'] ?? null, parse_url( $listed['url'] ?? '', PHP_URL_PATH ) ),
 	array( 'Bread basics', 'Mix, shape, and bake a loaf with the community kitchen.', '/events/bread-basics/' )
 );
+
+$recipe_card = "Two eggs, crème fraîche.\n";
+$editor_id = $site->userId( 'host' );
+$cookie = wp_generate_auth_cookie( $editor_id, time() + HOUR_IN_SECONDS, 'logged_in' );
+$_COOKIE[ LOGGED_IN_COOKIE ] = $cookie;
+wp_set_current_user( $editor_id );
+$editor_headers = array( 'Cookie: ' . LOGGED_IN_COOKIE . '=' . rawurlencode( $cookie ), 'X-WP-Nonce: ' . wp_create_nonce( 'wp_rest' ) );
+unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+$site->actAs( null );
+foreach ( array( 'gzip', 'deflate' ) as $format ) {
+	$path = '/api/recipe-archive?format=' . $format;
+	[$pack_status, $packed, $headers] = visit( $path, array_merge( $editor_headers, array( 'Content-Type: text/plain' ) ), $recipe_card );
+	[$unpack_status, $unpacked] = visit( $path . '&mode=unpack', array_merge( $editor_headers, array( 'Content-Type: application/json' ) ), $packed );
+	eq( "recipe cards round-trip through $format", array( $pack_status, $unpack_status, $unpacked, $headers['x-recipe-checksum'] ?? null ), array( 200, 200, $recipe_card, (string) hexdec( hash( 'xxh32', $recipe_card ) ) ) );
+}
 
 // ---- the shop: Woo's own links reach the product page, the cart holds a line, checkout is the block
 [, $shop] = visit( '/shop/' );

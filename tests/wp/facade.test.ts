@@ -29,7 +29,9 @@ test("lists are First rows with { data, cursor }, the same rows SpacePress's pip
   const firstRows = first("find", "events", JSON.stringify({ where, orderBy: { seats: "desc" } })).map(publicRow);
   assert.deepEqual(page1.json.data.map(strip), firstRows.slice(0, 2).map(strip));
   assert.equal(typeof page1.json.cursor, "string");
+  assert.equal(page1.json.total, firstRows.length);
   const second = await f("GET", "/events" + qs({ where, orderBy: "-seats", limit: "2", cursor: page1.json.cursor }));
+  assert.equal(second.json.total, firstRows.length);
   assert.deepEqual([second.json.data.map((e: any) => e.title), second.json.cursor], [[`Fa ${run}`], null]);
   assert.deepEqual(second.json.data[0].extra, { a: {} }, "a json() value keeps {}");
   const skipped = await f("GET", "/events" + qs({ where, orderBy: "-seats", limit: "1", offset: "2" }));
@@ -213,11 +215,15 @@ test("WordPress's own kinds answer through their core routes, in spec §2.1 shap
 
 test("menus: a menu in a theme location is public; its items are a tree", async () => {
   const label = `Facade home ${run}`;
-  wp("eval", `$m = wp_create_nav_menu('Facade ${run}'); $p = wp_update_nav_menu_item($m, 0, ['menu-item-title' => '${label}', 'menu-item-url' => '/', 'menu-item-status' => 'publish']); wp_update_nav_menu_item($m, 0, ['menu-item-title' => 'Child', 'menu-item-url' => '/c/', 'menu-item-parent-id' => $p, 'menu-item-status' => 'publish']); set_theme_mod('nav_menu_locations', ['primary' => $m]); if (function_exists('PLL')) { $o = get_option('polylang'); foreach (pll_languages_list() as $l) { $o['nav_menus'][get_option('stylesheet')]['primary'][$l] = $m; } update_option('polylang', $o); }`);
+  wp("eval", `$m = wp_create_nav_menu('Facade ${run}'); $p = wp_update_nav_menu_item($m, 0, ['menu-item-title' => '${label}', 'menu-item-url' => '/', 'menu-item-status' => 'publish']); wp_update_nav_menu_item($m, 0, ['menu-item-title' => 'Child', 'menu-item-url' => '/c/', 'menu-item-target' => '_blank', 'menu-item-attr-title' => 'Read more', 'menu-item-classes' => 'cta', 'menu-item-parent-id' => $p, 'menu-item-status' => 'publish']); set_theme_mod('nav_menu_locations', ['primary' => $m]); if (function_exists('PLL')) { $o = get_option('polylang'); foreach (pll_languages_list() as $l) { $o['nav_menus'][get_option('stylesheet')]['primary'][$l] = $m; } update_option('polylang', $o); }`);
   // (Polylang, active on this site for the locales lane, assigns a location's menu per language.)
   const primary = await f("GET", "/menus/primary");
   assert.equal(primary.status, 200, JSON.stringify(primary.json));
   assert.deepEqual(primary.json.data, { location: "primary", items: [{ label, url: "/", item: null, children: [{ label: "Child", url: "/c/", item: null, children: [] }] }] });
+  const details = (await f("GET", "/menus/primary?details=1")).json.data;
+  const child = details.items[0].children[0];
+  assert.ok(details.id > 0 && child.id > 0);
+  assert.deepEqual([child.target, child.titleAttr, child.cssClasses], ["_blank", "Read more", "cta"]);
   assert.equal((await f("GET", "/menus/nowhere")).status, 404);
   assert.equal((await http("GET", `${core}/menu-locations`)).status, 401, "core's own menu routes stay closed to anonymous visitors");
 });

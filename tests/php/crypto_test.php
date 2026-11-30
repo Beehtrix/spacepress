@@ -67,6 +67,15 @@ eq('a missing or blank process.env key is crypto_key_unavailable; bad inputs thr
         'TypeError ERR_INVALID_ARG_TYPE: The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView',
         'crypto_input_too_large', 'crypto_input_too_large']);
 eq('a key at the cap still signs', strlen($hmac('sha256', str_repeat('k', Crypto::MAX_DATA), ['x'], 'hex')), 64);
+eq('a one-shot digest enforces the same byte limit and output-before-input validation', [
+    $crypto->call('hash', ['sha256', str_repeat('é', intdiv(Crypto::MAX_DATA, 2))]),
+    $code(fn () => $crypto->call('hash', ['sha256', str_repeat('x', Crypto::MAX_DATA + 1)])),
+    $code(fn () => $crypto->call('hash', [null, null, 'unknown'])),
+    $code(fn () => $crypto->call('hash', ['bad-algorithm', null])),
+    $code(fn () => $crypto->call('hash', ['sha256', new \SpacePress\JsArrayBuffer('')])),
+], [hash('sha256', str_repeat('é', intdiv(Crypto::MAX_DATA, 2))), 'crypto_input_too_large',
+    'TypeError ERR_INVALID_ARG_VALUE: Invalid outputEncoding', 'Error: Digest method not supported',
+    'TypeError ERR_INVALID_ARG_TYPE: The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView']);
 Env::isolate([]);
 
 $from = static fn (string $text) => Module::get('buffer')->member('Buffer')->invoke('from', [$text]);

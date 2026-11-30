@@ -1,0 +1,8 @@
+---
+import Frame from "../../layouts/Frame.astro";
+import List from "../../components/List.astro";
+export const prerender = false;
+const { name } = Astro.params;
+const names = [name.toUpperCase(), "Other"];
+---
+<Frame title={name}><Fragment slot="intro"><b>{name}</b></Fragment>{name === 'empty' ? null : <List names={names} />}</Frame>

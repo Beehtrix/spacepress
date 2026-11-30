@@ -33,6 +33,8 @@ export interface SpacePressQueryOptions extends SpacePressOptions {
 }
 
 export interface SpacePressLoaderOptions extends SpacePressQueryOptions {
+  /** Fetch WordPress-rendered bodies for changed entries (default), or skip them for data-only collections. */
+  rendered?: "always" | "never";
   /** Rows per request, 1 to 100 (the API's largest page). Default: 100. */
   pageSize?: number;
 }

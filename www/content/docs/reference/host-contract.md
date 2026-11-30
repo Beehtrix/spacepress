@@ -82,6 +82,7 @@ The app API is `/wp-json/spacepress/v1`; actions are `POST /wp-json/spacepress/v
 | `sp_identity_callback_url` | filter | the redirect URI an OpenID provider is sent back to, with `($url, $provider, $pathUrl)`: the default `<prefix>/provider/callback?provider=<name>`, or `$pathUrl`, `<prefix>/callback/<name>`; both are served |
 | `sp_auth_prefix` | filter | overrides the OIDC issuer and callback route prefix (default `/identity`, or `SP_AUTH_PREFIX` constant); browser sign-in stays on `wp-login.php` |
 | `sp_api_namespace` | filter | overrides the app REST API namespace under `/wp-json/` (default `spacepress/v1`, or `SP_API_NAMESPACE` constant) |
+| `sp_inline_stylesheet_limit` | filter | maximum stylesheet size in bytes to inline on a route. Defaults to 4096. Return the integer 0 to serve every imported stylesheet as a separately cacheable file |
 | `sp_identity_api_namespace` | filter | overrides the identity REST API namespace under `/wp-json/` (default `spacepress-identity/v1`, or `SP_IDENTITY_API_NAMESPACE` constant) |
 
 ### Live updates
@@ -148,6 +149,7 @@ the ordinary 35-character limit shown below.
     "sp_identity_callback_url",
     "sp_auth_prefix",
     "sp_api_namespace",
+    "sp_inline_stylesheet_limit",
     "sp_identity_api_namespace"
   ],
   "mount": "SpacePress\\Loader\\Loader::load",

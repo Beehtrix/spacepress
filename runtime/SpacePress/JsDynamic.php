@@ -921,8 +921,6 @@ trait JsDynamic {
 		if ( is_string( $receiver ) ) {
 			if ( 'replaceAll' === $name && $get( 0 ) instanceof RegExp && ! $get( 0 )->global ) {
 				throw new JsError( 'replaceAll must be called with a global RegExp', 'TypeError' ); }
-			if ( in_array( $name, array( 'includes', 'startsWith', 'endsWith' ), true ) && $get( 0 ) instanceof RegExp ) {
-				throw new JsError( 'Search argument must not be a regular expression', 'TypeError' ); }
 			return match ( $name ) {
 				'toUpperCase' => mb_strtoupper( $receiver, 'UTF-8' ), 'toLowerCase' => mb_strtolower( $receiver, 'UTF-8' ),
 				'trim' => self::trim( $receiver ), 'trimStart' => self::trimStart( $receiver ), 'trimEnd' => self::trimEnd( $receiver ),
@@ -1104,16 +1102,25 @@ trait JsDynamic {
 		return $values;
 	}
 
+	/** A typed string method can still receive an arbitrary value from an untyped caller. */
+	public static function stringSearch( mixed $source, string $method, mixed $search ): mixed { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Compiler entry point.
+		return is_string( $source )
+			? self::dynamicStringSearch( $source, $method, $search, JsUndefined::Value )
+			: self::dynamicCallMethod( $source, $method, new JsArray( array( $search ) ) );
+	}
+
 	private static function dynamicStringSearch( string $source, string $method, mixed $search, mixed $position ): bool { // phpcs:ignore WordPress.NamingConventions.ValidFunctionName.MethodNameInvalid -- Preserve the existing PHP method name.
 		if ( $search instanceof RegExp ) {
-			throw new JsError( $method . ' does not accept a RegExp', 'TypeError' ); }
-		$search   = self::str( $search );
-		$position = 'endsWith' === $method && JsUndefined::Value === $position
-			? self::length( $source ) : max( 0, self::toNumber( $position ) );
+			throw new JsError( 'Search argument must not be a regular expression', 'TypeError' ); }
+		$search = is_string( $search ) ? $search : self::str( $search );
+		if ( JsUndefined::Value !== $position ) {
+			$position = max( 0, self::toNumber( $position ) );
+			$source   = 'endsWith' === $method ? self::slice( $source, 0, $position ) : self::slice( $source, $position );
+		}
 		return match ( $method ) {
-			'includes' => str_contains( self::slice( $source, $position ), $search ),
-			'startsWith' => str_starts_with( self::slice( $source, $position ), $search ),
-			'endsWith' => str_ends_with( self::slice( $source, 0, $position ), $search ),
+			'includes' => str_contains( $source, $search ),
+			'startsWith' => str_starts_with( $source, $search ),
+			'endsWith' => str_ends_with( $source, $search ),
 		};
 	}
 

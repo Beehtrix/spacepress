@@ -41,7 +41,7 @@ function posts__access__update( \SpacePress\JsObject $ctx ) {
  * @return string|bool The compiled return value.
  */
 function comments__validate__body( $v ) {
-	return ( \SpacePress\Js::dynamicCallMethod( $v, 'includes', new \SpacePress\JsArray( array( 'http://' ) ) ) ) ? 'No links in comments' : true;
+	return ( \SpacePress\Js::stringSearch( $v, 'includes', 'http://' ) ) ? 'No links in comments' : true;
 }
 
 /**
@@ -72,7 +72,7 @@ function posts__before_create( \SpacePress\JsObject $data, \SpacePress\JsObject 
 			$__t2->p[ $__t3 ] = ( $author->p['id'] ?? \SpacePress\Js::dataGet( $author, 'id' ) );
 		}
 	}
-	return \SpacePress\Js::undefined();
+	return \SpacePress\JsUndefined::Value;
 }
 
 /**
@@ -87,7 +87,7 @@ function comments__after_create( \SpacePress\JsObject $row, \SpacePress\JsObject
 	if ( \SpacePress\Js::truthy( ( ! \SpacePress\Js::isNullish( /* phpcs:ignore Squiz.PHP.DisallowMultipleAssignments,WordPress.CodeAnalysis.AssignmentInTernaryCondition,Generic.CodeAnalysis.AssignmentInCondition -- Preserve lazy evaluation and a single operand read. */ $__t1 = ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ) ) ) ? ( ! ( \SpacePress\Js::dataGet( ( $ctx->p['user'] ?? \SpacePress\Js::dataGet( $ctx, 'user' ) ), 'role' ) === 'subscriber' ) ) : $__t1 ) ) {
 		\SpacePress\Seam::update( 'comments', ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), array( 'id' => ( $row->p['id'] ?? \SpacePress\Js::dataGet( $row, 'id' ) ) ) );
 	}
-	return \SpacePress\Js::undefined();
+	return \SpacePress\JsUndefined::Value;
 }
 
 /**
@@ -101,12 +101,12 @@ function comments__after_create( \SpacePress\JsObject $row, \SpacePress\JsObject
  */
 function action__approve_comment( \SpacePress\JsObject $__t1 ) {
 	$__t2 = \SpacePress\Js::requirePresent( $__t1 );
-	$id   = \SpacePress\Js::dataGet( $__t2, 'id' );
+	$id   = ( $__t2->p['id'] ?? \SpacePress\Js::dataGet( $__t2, 'id' ) );
 	$__t3 = \SpacePress\Seam::update( 'comments', ( new \SpacePress\JsObject( array( 'approved' => true ) ) ), array( 'id' => $id ), true );
 	$__t4 = $__t3;
 	$__t5 = false;
 	$__t5 = $__t5 || 0 >= \count( $__t4->a );
-	$row  = ( $__t5 ? \SpacePress\Js::undefined() : \SpacePress\Js::dynamicGet( $__t4, 0 ) );
+	$row  = ( $__t5 ? \SpacePress\JsUndefined::Value : \SpacePress\Js::dynamicGet( $__t4, 0 ) );
 	if ( ! ( ! \SpacePress\Js::isNullish( $row ) ) ) {
 		// phpcs:disable WordPress.Security.EscapeOutput.ExceptionNotEscaped -- HttpError arguments become JSON problem data; escape at the output sink.
 		throw new \SpacePress\HttpError( (int) 404, 'not_found', \implode( '', array( 'No comment ', \SpacePress\Js::numStr( $id ) ) ) );

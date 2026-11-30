@@ -327,9 +327,20 @@ pub const SP_EXPORTS: &[&str] = &[
     "wp",
 ];
 /// Server-only runtime APIs exported by `"spacepress/server"`.
-pub const SERVER_EXPORTS: &[&str] = &["db", "HttpError", "once", "mail", "connectors"];
+pub const SERVER_EXPORTS: &[&str] = &[
+    "db",
+    "HttpError",
+    "once",
+    "mail",
+    "connectors",
+    "bytes",
+    "parseCsv",
+    "parseMinorUnits",
+    "formatMinorUnits",
+];
 /// Type-only exports of `"spacepress/server"`: importable, erased.
 const SERVER_TYPES: &[&str] = &[
+    "MoneyFormat",
     "MailAddress",
     "MailMessage",
     "HookCtx",
@@ -3507,6 +3518,11 @@ impl<'p> Evaluator<'p> {
                 self.built.push(value.clone());
                 Ok(value)
             }
+            Builtin::ParseCsv | Builtin::ParseMinorUnits | Builtin::FormatMinorUnits => err_help(
+                span,
+                "CSV and money helpers run in PHP at request time",
+                "move the call into a handler",
+            ),
             Builtin::Once
             | Builtin::Mail
             | Builtin::Connectors
@@ -4743,7 +4759,7 @@ fn sp_export(name: &str, span: Span) -> R<Value> {
                 "import the job and call `notifyLowStock.enqueue({ itemId }, { delay: 60, key: \"low-1\" })`",
             );
         }
-        "db" | "HttpError" | "once" | "mail" | "connectors" => {
+        "db" | "HttpError" | "once" | "mail" | "connectors" | "bytes" => {
             return err_help(
                 span,
                 format!("`{name}` moved to \"spacepress/server\""),
@@ -4809,8 +4825,12 @@ fn server_export(name: &str, span: Span) -> R<Value> {
         "db" => Builtin::Db,
         "HttpError" => Builtin::HttpError,
         "once" => Builtin::Once,
+        "parseCsv" => Builtin::ParseCsv,
+        "parseMinorUnits" => Builtin::ParseMinorUnits,
+        "formatMinorUnits" => Builtin::FormatMinorUnits,
         "mail" => Builtin::Mail,
         "connectors" => Builtin::Connectors,
+        "bytes" => Builtin::NodeModule(crate::builtins::BuiltinModule::ServerBytes, None),
         n if SERVER_TYPES.contains(&n) => return Ok(Value::Undef),
         n if SP_EXPORTS.contains(&n) => {
             return err_help(

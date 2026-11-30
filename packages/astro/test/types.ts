@@ -2,7 +2,7 @@
 import type { Loader, LiveLoader } from "astro/loaders";
 import { spLiveLoader, spLoader, spWebhook, verifySignature, type SpacePressWebhookEvent } from "../src/index.js";
 
-const build: Loader = spLoader("posts", { where: { featured: true }, with: { author: true }, pageSize: 50, id: (row) => String(row.id) });
+const build: Loader = spLoader("posts", { where: { featured: true }, with: { author: true }, rendered: "never", pageSize: 50, id: (row) => String(row.id) });
 const live: LiveLoader = spLiveLoader("posts", { rendered: "always" });
 const any = spLiveLoader({ site: "https://example.com" });
 any.loadEntry({ filter: { kind: "posts", id: "hello" }, collection: "first" });
