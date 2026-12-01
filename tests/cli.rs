@@ -3612,6 +3612,38 @@ fn mcp_killed_by_its_client_leaves_no_command_running() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn dev_refuses_musl_before_launching_npx() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = tempfile::tempdir().unwrap();
+    let tools = tempfile::tempdir().unwrap();
+    let npx = tools.path().join("npx");
+    std::fs::write(&npx, "#!/bin/sh\necho 'npx unexpectedly ran' >&2\nexit 91\n").unwrap();
+    std::fs::set_permissions(&npx, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut command = first();
+    with_path(&mut command, tools.path());
+    let result = command
+        .args(["dev", "--no-watch"])
+        .current_dir(project.path())
+        .env(
+            "NODE_OPTIONS",
+            "--import=data:text/javascript,process.report.getReport%3D()%3D%3E({header%3A{}})",
+        )
+        .output()
+        .unwrap();
+    let error = text(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{error}");
+    assert!(error.contains("PHP needs glibc"), "{error}");
+    assert!(
+        error.contains("Alpine/musl") && error.contains("Debian/Ubuntu"),
+        "{error}"
+    );
+    assert!(!error.contains("npx unexpectedly ran"), "{error}");
+    assert!(!project.path().join(".sp").exists());
+}
+
 /// `dev_status` on a site with no state file asks Studio through `npx`; a hung `npx` (offline, a
 /// stalled registry) is stopped at the server's timeout, and the next request is answered.
 #[cfg(unix)]

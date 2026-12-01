@@ -6,6 +6,10 @@ const STUDIO: &str = "wp-studio@2.2.0";
 const TOOLS: &[(&str, &str)] = &[
     ("frontend.mjs", include_str!("../../scripts/dev/frontend.mjs")),
     ("studio.mjs", include_str!("../../scripts/dev/studio.mjs")),
+    (
+        "studio-download.mjs",
+        include_str!("../../scripts/dev/studio-download.mjs"),
+    ),
     ("setup.php", include_str!("../../scripts/dev/setup.php")),
     ("live.mjs", include_str!("../../scripts/dev/live.mjs")),
     ("live-client.js", include_str!("../../scripts/dev/live-client.js")),
@@ -37,6 +41,27 @@ fn runner() -> Result<PathBuf, String> {
         tmp.persist(path).map_err(|e| e.to_string())?;
     }
     Ok(dir.join("studio.mjs"))
+}
+
+#[cfg(target_os = "linux")]
+fn require_glibc() -> Result<(), String> {
+    // The distributed compiler itself is linked with musl. The Node runtime on PATH
+    // tells us whether Studio will run on this system.
+    let status = Command::new("node")
+        .args([
+            "-e",
+            "if (!process.report.getReport().header.glibcVersionRuntime) process.exitCode = 42;",
+        ])
+        .status()
+        .map_err(|e| format!("spacepress dev needs Node.js 22+ and npm (npx): {e}"))?;
+    match status.code() {
+        Some(0) => Ok(()),
+        Some(42) => Err(
+            "WordPress Studio's PHP needs glibc. spacepress dev is unsupported on Alpine/musl. Use a Debian/Ubuntu-based image or macOS."
+                .into(),
+        ),
+        _ => Err("spacepress dev could not check the Linux runtime with Node.js. Check that Node.js 22+ is working.".into()),
+    }
 }
 
 fn command(project: &Path, mode: &str) -> Result<Command, String> {
@@ -291,6 +316,10 @@ pub(super) fn run(args: &crate::cli::Args) -> ExitCode {
         if mode == "status" && args.json {
             println!("{}", status(&project)?);
             return Ok(ExitCode::SUCCESS);
+        }
+        #[cfg(target_os = "linux")]
+        if mode == "start" {
+            require_glibc()?;
         }
         let mut command = command(&project, mode)?;
         if mode == "start" {

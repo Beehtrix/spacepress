@@ -35,24 +35,50 @@ test('the CLI runs through a symlink with and without Node path preservation', a
   }
 });
 
-test('a failed export startup exits even while its parent keeps stdin open', async (t) => {
+test('a failed export startup reports the PHP download and exits with stdin still open', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'spacepress-studio-export-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'bin');
   const studio = join(root, 'wp-studio');
   await mkdir(bin); await mkdir(join(studio, 'dist/cli'), { recursive: true });
   await writeFile(join(studio, 'package.json'), JSON.stringify({ name: 'wp-studio', version: '2.2.0' }));
-  await writeFile(join(studio, 'dist/cli/main.mjs'), 'console.error("startup refused"); process.exit(7);');
+  await writeFile(join(studio, 'dist/cli/main.mjs'), `
+    import assert from 'node:assert/strict';
+    import { getDefaultResultOrder } from 'node:dns';
+    import { channel } from 'node:diagnostics_channel';
+    assert.equal(process.env.NODE_OPTIONS, '--trace-warnings --dns-result-order=ipv6first --dns-result-order=ipv4first');
+    assert.equal(getDefaultResultOrder(), 'ipv4first');
+    const request = {
+      origin: 'https://appscdn.wordpress.com',
+      path: '/downloads/wordpress-com-studio-php-cli/linux-arm64/8.4.27-studio-1/full-install',
+    };
+    const errors = channel('undici:request:error');
+    errors.publish({ request: { ...request, path: '/another-download' }, error: { code: 'ENOTFOUND' } });
+    errors.publish({ request, error: { code: 'ECONNRESET' } });
+    const headers = channel('undici:request:headers');
+    headers.publish({ request, response: { statusCode: 302 } });
+    headers.publish({
+      request: { ...request, path: '/wp-content/uploads/2026/10/php-8.4.27-cli-linux-aarch64.zip' },
+      response: { statusCode: 503 },
+    });
+    console.error('startup refused'); process.exitCode = 7;
+  `);
   const fetchStub = 'data:text/javascript,' + encodeURIComponent('globalThis.fetch = async () => ({ ok: true, json: async () => ({ offers: [] }) });');
   const child = spawn(process.execPath, ['--import', fetchStub, fileURLToPath(new URL('./studio.mjs', import.meta.url)), 'export', root], {
-    env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: ['pipe', 'ignore', 'pipe'],
+    env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, NODE_OPTIONS: '--trace-warnings --dns-result-order=ipv6first' },
+    stdio: ['pipe', 'ignore', 'pipe'],
   });
   t.after(() => child.kill('SIGKILL'));
   let stderr = ''; child.stderr.on('data', (data) => { stderr += data; });
   const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
   const [code, signal] = await once(child, 'exit'); clearTimeout(timer);
   assert.equal(signal, null, stderr); assert.equal(code, 1, stderr);
+  assert.match(stderr, /Failed \(7\): .*main\.mjs/);
   assert.match(stderr, /startup refused/);
+  assert.match(stderr, /Studio PHP download failed \(ECONNRESET\): https:\/\/appscdn\.wordpress\.com\/downloads\/wordpress-com-studio-php-cli\/linux-arm64\/8\.4\.27-studio-1\/full-install/);
+  assert.match(stderr, /Studio PHP download failed \(HTTP 503\): https:\/\/appscdn\.wordpress\.com\/wp-content\/uploads\/2026\/10\/php-8\.4\.27-cli-linux-aarch64\.zip/);
+  assert.match(stderr, /NODE_USE_ENV_PROXY=1/);
+  assert.doesNotMatch(stderr, /ENOTFOUND|HTTP 302/);
 });
 
 test('a preserved file symlink gives Studio the physical setup file', async (t) => {
