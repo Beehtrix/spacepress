@@ -1,0 +1,8 @@
+desktop/node_modules/
+desktop/dist/
+desktop/gen/
+desktop/.env.local
+desktop/src-tauri/target/
+desktop/src-tauri/gen/schemas/
+backend/public/downloads/
+backend/sp/.wp-plugins.build.lock
