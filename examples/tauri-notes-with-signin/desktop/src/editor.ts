@@ -6,8 +6,8 @@
 // other editor.
 //
 // CodeMirror parses the Markdown and does the editing (undo, selection, input methods); this
-// file gives each kind of text its look, and hands what is typed to saving.ts.
-import { useEffect, useRef } from "react";
+// file gives each kind of text its look. It is an npm library, which a SpacePress client
+// component cannot import, so the shell brings it to the page (main.ts).
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
@@ -15,8 +15,6 @@ import { Annotation, EditorState, RangeSetBuilder } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, keymap, placeholder } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import type { Note } from "./client";
-import type { Saving } from "./saving";
 
 /** How each kind of Markdown is drawn within a line. Sizes of whole lines are set below. */
 const look = HighlightStyle.define([
@@ -90,75 +88,51 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "var(--sf-text-3)" },
 });
 
-/** Marks a change that came from the backend, so it isn't saved straight back. */
+/** Marks a change that came from the backend, so it isn't reported as typing. */
 const fromBackend = Annotation.define<boolean>();
 
-/**
- * One note. What is typed is handed to `saving` a moment after the typing stops, and at once when
- * the note or the app is left. `saving` outlasts this editor: it holds whatever a save could not
- * deliver, and the note opens on that text the next time.
- */
-export function Editor({ note, saving }: { note: Note; saving: Saving }) {
-  const host = useRef<HTMLDivElement>(null);
-  const view = useRef<EditorView | null>(null);
-  const timer = useRef<number | undefined>(undefined);
+/** The editor, as the rest of the shell's script uses it. */
+export interface Editor {
+  /** What the note says now. */
+  text(): string;
+  /** Show another note. Undo starts over: one note's history must not reach into another's. */
+  show(text: string): void;
+  /** Take a change the backend brought to the note that is shown. */
+  replace(text: string): void;
+  focus(): void;
+}
 
-  useEffect(() => {
-    const flush = () => {
-      window.clearTimeout(timer.current);
-      saving.want(editor.state.doc.toString());
-    };
-    const editor = new EditorView({
-      parent: host.current!,
-      state: EditorState.create({
-        // The latest text: the backend's, or what was typed here and isn't saved yet.
-        doc: saving.wanted,
-        extensions: [
-          history(),
-          keymap.of([...defaultKeymap, ...historyKeymap]),
-          // GitHub's flavor: strikethrough, task lists and tables on top of CommonMark.
-          markdown({ base: markdownLanguage }),
-          syntaxHighlighting(look),
-          lines,
-          theme,
-          EditorView.lineWrapping,
-          placeholder("Write something"),
-          EditorView.contentAttributes.of({ "aria-label": "Note", spellcheck: "true" }),
-          EditorView.updateListener.of((update) => {
-            if (!update.docChanged || update.transactions.some((change) => change.annotation(fromBackend))) return;
-            window.clearTimeout(timer.current);
-            timer.current = window.setTimeout(flush, 600);
-          }),
-        ],
-      }),
+/** Put an editor in `host`. `onType` is called when the person changes the text. */
+export function createEditor(host: HTMLElement, onType: () => void): Editor {
+  const state = (doc: string) =>
+    EditorState.create({
+      doc,
+      extensions: [
+        history(),
+        keymap.of([...defaultKeymap, ...historyKeymap]),
+        // GitHub's flavor: strikethrough, task lists and tables on top of CommonMark.
+        markdown({ base: markdownLanguage }),
+        syntaxHighlighting(look),
+        lines,
+        theme,
+        EditorView.lineWrapping,
+        placeholder("Write something"),
+        EditorView.contentAttributes.of({ "aria-label": "Note", spellcheck: "true" }),
+        EditorView.updateListener.of((update) => {
+          if (!update.docChanged || update.transactions.some((change) => change.annotation(fromBackend))) return;
+          onType();
+        }),
+      ],
     });
-    view.current = editor;
-    if (saving.wanted === "") editor.focus();
-    // Text a save could not deliver the last time this note was open: try again.
-    saving.retry();
-
-    // Leaving the note, or the app: save what is pending.
-    window.addEventListener("blur", flush);
-    return () => {
-      window.removeEventListener("blur", flush);
-      flush();
-      editor.destroy();
-      view.current = null;
-    };
-  }, []);
-
-  // The list brought the note's text as the backend holds it. It is a change made somewhere else
-  // when nothing here is unsaved: then the editor takes it, unless there are keystrokes that
-  // haven't been handed over yet.
-  useEffect(() => {
-    const editor = view.current;
-    if (!editor) return;
-    const typed = editor.state.doc.toString();
-    const untouched = typed === saving.held;
-    if (saving.took(note.body) && untouched && typed !== note.body) {
-      editor.dispatch({ changes: { from: 0, to: typed.length, insert: note.body }, annotations: fromBackend.of(true) });
-    }
-  }, [note.body]);
-
-  return <div className="editor" ref={host} />;
+  const view = new EditorView({ parent: host, state: state("") });
+  return {
+    text: () => view.state.doc.toString(),
+    show: (text) => view.setState(state(text)),
+    replace: (text) =>
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: text },
+        annotations: fromBackend.of(true),
+      }),
+    focus: () => view.focus(),
+  };
 }

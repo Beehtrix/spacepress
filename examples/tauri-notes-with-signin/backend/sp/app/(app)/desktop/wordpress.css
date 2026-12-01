@@ -1,0 +1,46 @@
+/*
+ * wordpress.css: what the window takes back from the theme.
+ *
+ * The page is rendered by WordPress, and its theme styles the body, the headings and the page's
+ * outer blocks on every page. Those rules sit outside any cascade layer, so they beat
+ * native.css's, which sit in one. These rules say native.css's values again where the theme
+ * said otherwise, and nothing more.
+ */
+
+/* native.css sets the type, the color and the background on <html>. */
+body {
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: normal;
+}
+
+/* The page's outer blocks are a frame the window has no use for. */
+.wp-site-blocks {
+  padding: 0;
+}
+.wp-site-blocks,
+.sp-page,
+.sp-root,
+.sp-desktop,
+.app {
+  height: 100%;
+}
+
+/* Headings: the size and weight native.css and glass.css give each one. */
+.sp-desktop :is(h1, h2, h3, h4, h5, h6) {
+  letter-spacing: normal;
+  line-height: inherit;
+  text-wrap: wrap;
+}
+.sp-desktop .sf-toolbar-title {
+  font-size: var(--sf-title-size);
+  font-weight: var(--sf-title-weight);
+}
+.sp-desktop .sf-welcome > h1 {
+  font-size: calc(var(--sf-title-size) * 1.6);
+  font-weight: var(--sf-title-weight);
+}
+.sp-desktop .sf-alert > h2 {
+  line-height: 1.3;
+}

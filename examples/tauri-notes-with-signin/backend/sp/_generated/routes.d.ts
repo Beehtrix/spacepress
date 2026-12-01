@@ -4,7 +4,8 @@ export {};
 
 declare module "spacepress/app" {
   interface Routes {
-    "callback": { path: `/callback`; params: {  } };
-    "/": { path: `/`; params: {  } };
+    "(app)/desktop": { path: `/desktop`; params: {  } };
+    "(space)/callback": { path: `/callback`; params: {  } };
+    "(space)": { path: `/`; params: {  } };
   }
 }

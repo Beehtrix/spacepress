@@ -1,37 +1,104 @@
-# Space Notes: a macOS app on a Spacefast Space
+# Space Notes: a macOS app written in SpacePress
 
-A native macOS notes app whose backend is a SpacePress app running as a
-[Spacefast](https://spacefast.com) Space. People sign in with their Spacefast account, in their
-own browser. The window, the menu bar, the Keychain and the network live in a small
-[Tauri](https://tauri.app) shell; the screens are a React page; the notes live in the Space's
-database, behind the functions in one TypeScript file.
+A native macOS notes app that is one SpacePress project from the database to the window. The
+tables, the functions that read and write them, and the screens that call those functions are
+all TypeScript in `backend/sp/`. `spacepress export` writes the screens as plain files, and a
+small [Tauri](https://tauri.app) shell bundles them into the app. The backend runs as a
+[Spacefast](https://spacefast.com) Space, and people sign in with their Spacefast account, in
+their own browser.
 
 It runs at <https://space-notes.space.fast>: the Space's home page offers the app as a download.
 
 ```
-backend/                  the SpacePress project (the Space runs it)
-  sp/schema.ts            two tables no client can touch: notes and sessions
-  sp/server.ts            the functions the app calls: signIn, listNotes, saveNote, ...
-  sp/app/callback/        the OAuth redirect page, served at /callback
-  sp/app/page.tsx         the Space's home page: what the app is, and the download
-released-api/             three of the backend's files, as the released SpacePress spells them
-desktop/                  the macOS app
-  .env.example            the settings a build needs (below)
-  src/                    the screens (React), built on native.css
-    saving.ts             a note's text on its way to the backend, in order
-  src-tauri/
-    build.rs              reads the settings into the build
-    src/sign_in.rs        the OAuth flow, in the person's browser
-    src/space.rs          the session in the Keychain, and requests that carry it
-    src/menu.rs           the menu bar
+backend/                       the SpacePress project
+  sp/schema.ts                 two tables no client can touch: notes and sessions
+  sp/server.ts                 the functions the screens call: signIn, listNotes, saveNote, ...
+  sp/components/Notes.tsx      the app's window, a client component
+  sp/app/(app)/desktop/        the page that holds it, and its stylesheets
+  sp/app/(space)/              what the Space shows in a browser: home page and sign-in callback
+released-api/                  three backend files, as the released SpacePress spells them
+desktop/                       the macOS app
+  scripts/screens.mjs          exports the window's files from backend/ into dist/
+  src/                         the shell's script for the window: bridge, editor, save order
+  src-tauri/                   the shell (Rust): sign-in, Keychain, calls to the Space, menu bar
+  .env.example                 the settings a build needs (below)
 ```
 
-The two folders are siblings on purpose: `spacepress dev` watches its whole project folder, so a
-desktop app inside it would restart the site on every save.
+`backend/` and `desktop/` are siblings on purpose: `spacepress dev` watches its whole project
+folder, so a desktop app inside it would restart the site on every save.
 
-Building it requires macOS, Node.js 22+, Rust and Xcode's command line tools. The app runs on
-macOS 13.3 and later: its stylesheets use cascade layers and `color-mix()`, which the system web
-view has from there on.
+Building it requires macOS, Node.js 22+, Rust and Xcode's command line tools, and this
+repository's compiler (`cargo build --release` at the repository root). The app runs on macOS
+13.3 and later: its stylesheets use cascade layers and `color-mix()`, which the system web view
+has from there on.
+
+## Run it
+
+```sh
+cd desktop
+cp .env.example .env.local   # then fill in the two values; "Settings" below has this example's own
+npm install
+npm run tauri dev
+```
+
+`npm run tauri dev` first builds the window (`npm run build`): the shell's script, then the
+export of `backend/`. The export needs a site that runs this very build, so
+[`screens.mjs`](desktop/scripts/screens.mjs) starts `backend/` on this computer the way
+`spacepress dev` does, at `http://localhost:8897`, and leaves it running. After a change to the
+screens, `npm run screens` exports them again in about a second.
+
+## How it fits together
+
+**The screens are a SpacePress client component.**
+[`Notes.tsx`](backend/sp/components/Notes.tsx) is the whole window: the signed-out screen, the
+sidebar, the toolbar, the delete alert. It starts with `"use client"`, keeps its state with
+`useState`, and calls the backend through `useMutation(api.listNotes)`, `api.saveNote` and the
+rest, typed references the build writes to `sp/_generated/api`. The compiler turns it into
+server-rendered HTML and a small script on WordPress's Interactivity API. No React ships.
+
+**`spacepress export` makes it files.** The project says `output: "static"`, so
+`spacepress export` writes each page as plain HTML with its scripts and styles.
+`desktop/dist/desktop.html` is the window, and `tauri.conf.json` opens it. The other pages (the
+Space's home page, the callback) are exported too and go unused.
+
+**What a client component cannot do comes from the shell.** A client component runs without a
+bundler, so it cannot import an npm library or the Tauri API. The shell's script
+([`desktop/src/`](desktop/src/main.ts), built into one file by `npm run native`) runs in the
+window before the page loads and gives it `window.spaceNotes`:
+
+- who is signed in, signing in and out, the menu bar's items and the Dock badge
+  ([`shell.ts`](desktop/src/shell.ts));
+- the editor, which is CodeMirror ([`editor.ts`](desktop/src/editor.ts)): `# Hello` is drawn as a
+  heading with its `#` still there, dimmed, and what is typed is what is stored;
+- the order of saves ([`saving.ts`](desktop/src/saving.ts)): one at a time, the newest text last,
+  and what a save could not deliver is kept and tried again every few seconds. It is kept in
+  memory only, so quitting the app before a save got through loses that text. `npm test` in
+  `desktop/` runs its tests.
+
+`Notes.tsx` declares what it expects of that object as an interface, and shows a line saying so
+when the page is opened in a browser instead.
+
+**The page makes no network request of its own.** The component's calls are `fetch` calls to the
+site it was exported from. `shell.ts` hands them to the shell by the function's name, and
+[`space.rs`](desktop/src-tauri/src/space.rs) sends them to the Space with the signed-in person's
+session added. So the session never reaches the page, there is no cross-origin rule to set up,
+and the Content Security Policy allows no connection but the bridge to the shell.
+
+**It looks like a Mac app because of its stylesheets**, next to the page in
+[`sp/app/(app)/desktop/`](<backend/sp/app/(app)/desktop>). `native.css` carries AppKit's metrics,
+the system colors and the person's accent color as `--sf-*` tokens and `sf-` classes. `glass.css`
+adds Liquid Glass where Apple's guidelines put it, on the layer of navigation and controls and
+never on the content: the sidebar is a floating glass panel, the toolbar's controls are glass
+capsules over the note, deleting asks in a glass alert, and the note itself sits on the plain
+content background. The sidebar's glass is the real thing: `tauri.conf.json` asks for the
+`liquidGlassRegular` window material (the older one before macOS 26), and the page leaves only
+the sidebar see-through. `wordpress.css` takes back what the WordPress theme sets on every page.
+
+**The rest of the Mac is in the shell.** [`menu.rs`](desktop/src-tauri/src/menu.rs) builds the
+menu bar, with **New Note** (⌘N), **Find** (⌘F) and **Hide Sidebar** (⌃⌘S): the sidebar
+collapses, as a Mac sidebar does. `shell.ts` marks `<html>` so the stylesheets know where they
+are, dims the selection when the window is in the background, and makes empty toolbar space drag
+the window.
 
 ## Settings
 
@@ -48,8 +115,8 @@ environment, and stops the build with a message when one is missing.
 
 The backend takes one, as a variable of the Space (`sf env set`, or the Space's settings):
 
-| Name                    | What it is                                                                                    | This example's own                     |
-| ----------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| Name                    | What it is                                                                                      | This example's own                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------- |
 | `SPACE_NOTES_CLIENT_ID` | The same client ID. The backend trades sign-in codes under it, so only this OAuth app's codes work. | `cb9a573c-69eb-45e6-861f-725dcefcd435` |
 
 None of them is a secret, and the example has none: the app is a public OAuth client, so there is
@@ -65,21 +132,30 @@ OpenID Connect issuer in `sign_in.rs`, and the token and userinfo endpoints in `
 
 `backend/` is written for this repository's `main`. Spacefast compiles a Space with the released
 SpacePress (0.3.1 today), which spells three of its files differently: `sp/schema.ts`,
-`sp/server.ts` and the callback route. Published as it is, `backend/` does not compile there.
-Until that release catches up, [`released-api/`](released-api) holds those three files for the
-released API. Publish a copy of the backend with them laid over it, from a folder outside this
-repository:
+`sp/server.ts` and the callback, which is a route there and a page here. Published as it is,
+`backend/` does not compile there. Until that release catches up,
+[`released-api/`](released-api) holds those three files for the released API.
+
+The Space needs the backend, its home page and the callback. It does not need the app's window,
+which the app carries itself. So publish a copy without the window and with the three files laid
+over it, from a folder outside this repository. From this example's folder:
 
 ```sh
-rsync -a --exclude _generated --exclude dist --exclude .sp backend/ ~/space-notes-space/
+rsync -a --delete --exclude public --exclude .spacefast \
+  --exclude _generated --exclude dist --exclude .sp \
+  --exclude '(app)' --exclude components --exclude 'callback/page.tsx' \
+  backend/ ~/space-notes-space/
 rsync -a released-api/sp/ ~/space-notes-space/sp/
+sed -i '' 's/, output: "static"//' ~/space-notes-space/spacepress.config.ts
 cd ~/space-notes-space
 npx spacepress@0.3.1 check .
 sf publish
 ```
 
-The Space's address is `SPACE_NOTES_URL`. The two versions do the same thing, and a change to one
-of the three files in `backend/` belongs in `released-api/` as well.
+The `sed` line takes `output: "static"` out of the copy: it is there for the export, and the
+Space serves its pages itself. The Space's address is `SPACE_NOTES_URL`. The two versions of the
+three files do the same thing, and a change to one in `backend/` belongs in `released-api/` as
+well.
 
 Once the OAuth app below exists, give the Space its client ID:
 
@@ -121,20 +197,15 @@ my.spacefast.com → your team → OAuth apps → New Sign-In App.
 The app asks for the scopes `openid profile`: the account id (`sub`) and a name, and no access to
 anything else. Its client ID is `SPACE_NOTES_CLIENT_ID`.
 
-The redirect goes through the Space because of that HTTPS rule. The page at `/callback`
-([`route.ts`](backend/sp/app/callback/route.ts)) hands the browser on to
-`http://127.0.0.1:47811/callback`, where the app is listening. The port is fixed in three places:
-`sign_in.rs`, the callback route in `backend/`, and its copy in `released-api/`, which is the one
-that gets published. Change all three or none.
+The redirect goes through the Space because of that HTTPS rule. The page at `/callback` hands the
+browser on to `http://127.0.0.1:47811/callback`, where the app is listening. The port is fixed in
+three places: `sign_in.rs`, the callback's component in `backend/`
+([`Forward.tsx`](backend/sp/components/Forward.tsx)), and the callback route in `released-api/`,
+which is the one that gets published. Change all three or none.
 
 ### 3. The app
 
-```sh
-cd desktop
-cp .env.example .env.local   # then fill in the two values
-npm install
-npm run tauri dev
-```
+Put the Space's address and the client ID in `desktop/.env.local`, and run it as above.
 
 ## How the sign-in works
 
@@ -157,110 +228,78 @@ secret, so it is a public client and proves itself with PKCE.
    stores only the token's SHA-256, next to the person's Spacefast account id (`sub`).
 4. **After that**, the Spacefast tokens are dropped; the app never held them. The session token
    lives in the macOS Keychain, in an item named by the Space's address, so a build for another
-   Space never reads it. [`space.rs`](desktop/src-tauri/src/space.rs) adds it to the body of
-   every call, so it never reaches the web view or an address.
+   Space never reads it. `space.rs` adds it to the body of every call, so it never reaches the
+   page or an address.
 
 Every function in `server.ts` starts by finding the session, and reads or changes only that
 person's notes.
-
-## How the app fits together
-
-**The app talks to the backend through the generated client.** `spacepress build` writes a
-dependency-free, typed `fetch` client to `backend/sp/_generated/client/`.
-[`client.ts`](desktop/src/client.ts) imports it by path and hands it one thing: the shell's
-`fetch`. The screens call `api.listNotes()`, `api.saveNote()` and the rest with the backend's own
-types.
-
-**The page makes no network request of its own.** The client builds each request;
-[`space.rs`](desktop/src-tauri/src/space.rs) adds the session and sends it, only to the Space. So
-there is no CORS to set up, and the Content Security Policy allows no connection but the bridge
-to the shell.
-
-**It looks like a Mac app because of two stylesheets.** [`native.css`](desktop/src/native.css)
-carries AppKit's metrics, the system colors and the person's accent color as `--sf-*` tokens and
-`sf-` classes. [`glass.css`](desktop/src/glass.css) adds Liquid Glass where Apple's guidelines
-put it, on the layer of navigation and controls and never on the content: the sidebar is a
-floating glass panel, the toolbar's controls are glass capsules over the note, deleting asks in a
-glass alert, and the note itself sits on the plain content background. The sidebar's glass is the
-real thing: `tauri.conf.json` asks for the `liquidGlassRegular` window material (the older one
-before macOS 26), and the page leaves only the sidebar see-through.
-
-**The rest of the Mac is in the shell.** [`shell.ts`](desktop/src/shell.ts) marks `<html>` so the
-stylesheets know where they are, dims the selection when the window is in the background, and
-makes empty toolbar space drag the window. [`menu.rs`](desktop/src-tauri/src/menu.rs) builds the
-menu bar, with **New Note** (⌘N), **Find** (⌘F) and **Hide Sidebar** (⌃⌘S): the sidebar
-collapses, as a Mac sidebar does. The Dock icon counts the pinned notes.
-
-**A note is Markdown, styled where it stands.** [`Editor.tsx`](desktop/src/Editor.tsx) draws
-`# Hello` as a heading with its `#` still there, dimmed. What is typed is what is stored.
-
-**Saves arrive in order.** [`saving.ts`](desktop/src/saving.ts) sends one save at a time, the
-newest text last, and keeps what a save could not deliver: offline, the text stays in the note
-and is tried again every few seconds. It is kept in memory only, so quitting the app before a
-save got through loses that text. `npm test` in `desktop/` runs its tests.
-
-`npm run dev` serves the screens in a browser at <http://localhost:1421>, signed out, with
-native.css's neutral look; `?desktop=macos` previews the macOS one.
 
 ## Ship a download
 
 The Space's home page offers the app as a download, served by the Space itself: a file in the
 published folder's `public/downloads/`. Build it on an Apple silicon Mac: the page offers the
 download for Apple silicon and the file is named for it, and `tauri build` builds for the Mac it
-runs on.
+runs on. From this example's folder:
 
 ```sh
-cd desktop && npm run tauri build
+(cd desktop && npm run tauri build)
 mkdir -p ~/space-notes-space/public/downloads
-ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/Space Notes.app" \
+ditto -c -k --keepParent "desktop/src-tauri/target/release/bundle/macos/Space Notes.app" \
   ~/space-notes-space/public/downloads/Space-Notes-0.1.0-macos-arm64.zip
 ```
 
-The file name carries the version, and so does `VERSION` in
-[`page.tsx`](backend/sp/app/page.tsx): keep them in step. The published folder is a copy, so after
-changing the page, lay the backend over it again (the two `rsync` lines of step 1) and then
-publish the folder. The build is not signed, so the page tells people the one Terminal line macOS
-needs the first time.
+The file name carries the version, and so does `VERSION` in the home page
+([`page.tsx`](<backend/sp/app/(space)/page.tsx>)): keep them in step. The published folder is a
+copy, so after changing the page, lay the backend over it again (the `rsync` and `sed` lines of
+step 1, run from this example's folder) and then publish the folder. Those lines leave
+`public/` in the copy alone. The build is not signed, so the page tells people the one Terminal
+line macOS needs the first time.
 
 ## Work on the backend
 
-Build the compiler first (`cargo build --release` at the repository root). Then run the backend
-locally and build the app against it. The sign-in is still the real one, so the redirect URL
-stays the published Space's:
+The local site `screens.mjs` starts is the backend too. Build the app against it instead of the
+Space. The sign-in is still the real one, so the local backend needs the client ID, and the
+redirect URL stays the published Space's:
 
 ```sh
-SPACE_NOTES_CLIENT_ID=<client id> ../../target/release/spacepress dev backend --port 8897
-cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
+cd desktop
+SPACE_NOTES_URL=http://localhost:8897 SPACE_NOTES_CLIENT_ID=<client id> \
   SPACE_NOTES_REDIRECT_URL=https://<your-space>/callback npm run tauri dev
 ```
 
+A debug build prints each call it sends, who the window starts as, and what goes wrong in the
+page, the way a development server does.
+
 ## Good to know
 
-- **The list is asked for, not pushed.** The backend's functions are plain calls, so the app asks
-  again every few seconds and when its window comes forward. A client that reads a table directly
+- **The list is asked for, not pushed.** The backend's functions are plain calls, so the window
+  asks again every few seconds and when it comes forward. A client that reads a table directly
   gets SpacePress's live reads instead; here the tables are closed to clients.
-- **The Keychain asks again after a rebuild.** A development build is unsigned, so macOS treats
-  each new binary as another app. Choose Always Allow, or sign in again.
 - **Every function is called with POST**, the two that only read included (`whoAmI` and
   `listNotes` are `mutation`s). A `query` is called with GET and its input in the address, and
   the input here carries the session.
+- **The Keychain asks again after a rebuild.** A development build is unsigned, so macOS treats
+  each new binary as another app. Choose Always Allow, or sign in again.
 - **A session lasts 30 days** (`SESSION_DAYS` in `server.ts`). Signing out deletes it on the
   backend as well as in the Keychain.
 - **People are keyed by `sub`**, their Spacefast account id, never by email: an email can change.
+- **The export is made against the local site, and the app calls the Space.** The exported
+  files carry the local address; `shell.ts` reroutes their calls by function name, so that
+  address is never used.
+- **The window's page allows inline styles.** The editor adds its own `<style>` elements, so
+  `tauri.conf.json` keeps `'unsafe-inline'` for styles and tells Tauri not to replace it.
 - **The backend is still named `tauri-notes`** (`spacepress.config.ts`), from before the app was
-  called Space Notes. The name is in the address of every function (`ABILITIES` in `space.rs`),
-  so the two change together or not at all.
+  called Space Notes. The name is in the address of every function (`ABILITIES` in `space.rs`,
+  `FUNCTION` in `shell.ts`), so they change together or not at all.
 
 ## What the look was built from
 
 - **Apple's Human Interface Guidelines** decide where the glass goes: on the layer of navigation
   and controls (the sidebar, the toolbar's capsules, the delete alert), never on the content.
-- **[`native.css`](desktop/src/native.css)** is the stylesheet Spacefast's desktop apps start
-  from, with its macOS tier.
-- **Three community agent skills for Liquid Glass** were read as references for
-  [`glass.css`](desktop/src/glass.css): the blur and saturation values of a glass control, the
-  light on its rim, and the fallbacks for Reduce Transparency, Increase Contrast and Reduce
-  Motion.
+- **`native.css`** is the stylesheet Spacefast's desktop apps start from, with its macOS tier.
+- **Three community agent skills for Liquid Glass** were read as references for `glass.css`: the
+  blur and saturation values of a glass control, the light on its rim, and the fallbacks for
+  Reduce Transparency, Increase Contrast and Reduce Motion.
   - [Liquid Glass for the Web](https://github.com/Zettersten/skills/blob/main/skills/liquid-glass/SKILL.md) (Zettersten)
   - [apple-liquid-glass](https://github.com/xenitV1/liquid-glass-skill) (xenitV1), which also covers Tauri windows
   - [liquid-glass](https://tessl.io/registry/skills/github/fengshao1227/ccg-workflow/liquid-glass) (ccg-workflow)
@@ -270,5 +309,5 @@ cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
   drawn by the page.
 - **The icon** is a black glyph on Spacefast's green, as its
   [brand guide](https://design.space.fast) sets app icons. The glyph was generated with Codex's
-  image tool and traced to a path ([`app-icon.svg`](desktop/app-icon.svg)). The home page uses
-  the same guide's greys.
+  image tool and traced to a path ([`icon.svg`](<backend/sp/app/(space)/icon.svg>)). The home
+  page uses the same guide's greys.

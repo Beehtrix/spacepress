@@ -33,6 +33,12 @@ fn main() {
         println!("cargo:rustc-env={name}={value}");
     }
 
+    // The shell's script for the window, which src/main.rs compiles in.
+    println!("cargo:rerun-if-changed=../gen/native.js");
+    if !std::path::Path::new("../gen/native.js").exists() {
+        panic!("desktop/gen/native.js is missing. Run `npm run native` in desktop/ (`npm run tauri build` does).");
+    }
+
     tauri_build::build();
 }
 

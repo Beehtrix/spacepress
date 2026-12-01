@@ -1,7 +1,6 @@
-// The screens' side of the bridge to the native shell (../src-tauri/src). The shell keeps the
-// session in the Keychain and sends every request to the Space, so the session never reaches
-// this page. Opened in a browser instead (`npm run dev`), the screens show signed out: use it to
-// work on the look, and the desktop app for everything else.
+// The page's side of the bridge to the native shell (../src-tauri/src). The shell keeps the
+// session in the Keychain and sends every call to the Space, so the session never reaches the
+// page.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -13,12 +12,9 @@ export interface Account {
   name: string;
 }
 
-/** True in the Tauri window; false when a browser shows the screens. */
-export const native = "__TAURI_INTERNALS__" in window;
-
 /** Who is signed in on this Mac, or null. */
 export function account(): Promise<Account | null> {
-  return native ? invoke<Account | null>("account") : Promise.resolve(null);
+  return invoke<Account | null>("account");
 }
 
 /**
@@ -27,30 +23,27 @@ export function account(): Promise<Account | null> {
  * a later call took over.
  */
 export function signIn(): Promise<Account> {
-  if (native) return invoke<Account>("sign_in");
-  return Promise.reject("Signing in needs the desktop app: run `npm run tauri dev`.");
+  return invoke<Account>("sign_in");
 }
 
-/** Sign out: the shell ends the session on the backend and forgets it. */
+/** Sign out: the shell forgets the session and ends it on the backend. */
 export async function signOut(): Promise<void> {
-  if (native) await invoke("sign_out");
+  await invoke("sign_out");
 }
 
 /** Tell the menu bar whether the sidebar shows, so View offers Hide Sidebar or Show Sidebar. */
-export async function setSidebarShown(shown: boolean): Promise<void> {
-  if (native) await invoke("sidebar_shown", { shown });
+export function setSidebarShown(shown: boolean): void {
+  void invoke("sidebar_shown", { shown });
 }
 
 /** The count on the Dock icon; 0 clears it. */
-export async function setBadge(count: number): Promise<void> {
-  if (native) await getCurrentWindow().setBadgeCount(count > 0 ? count : undefined);
+export function setBadge(count: number): void {
+  void getCurrentWindow().setBadgeCount(count > 0 ? count : undefined);
 }
 
 /** Listen for something the shell reports: a `menu` item, or the `sign-in-link` it opened. */
-export function on<T>(event: string, listener: (payload: T) => void): () => void {
-  if (!native) return () => {};
-  const stop = listen<T>(event, (received) => listener(received.payload));
-  return () => void stop.then((off) => off());
+export function on(event: string, listener: (payload: string) => void): void {
+  void listen<string>(event, (received) => listener(received.payload));
 }
 
 interface SpaceResponse {
@@ -59,31 +52,54 @@ interface SpaceResponse {
   body: string;
 }
 const EMPTY_BODY_STATUSES = [204, 205, 304];
+/** Where the page's typed client calls the backend's functions, on whichever site it was built
+ *  against: `…/wp-json/wp-abilities/v1/abilities/tauri-notes/<function>/run`. */
+const FUNCTION = /\/wp-abilities\/v1\/abilities\/tauri-notes\/([a-z0-9-]+)\/run\/?$/;
 
 /**
- * `fetch` for the typed client: a call to one of the backend's functions, sent by the shell with
- * the signed-in person's session added. The page itself makes no network request, so no cross-origin rule is
- * involved and the Content Security Policy can forbid them all.
+ * Send the page's calls to the backend through the shell.
+ *
+ * The page is a SpacePress client component: it calls the backend's functions with `fetch`, at
+ * the address of the site it was exported from. Here those calls are handed to the shell
+ * instead, by the function's name. The shell knows the Space's address and adds the signed-in
+ * person's session, so the page itself makes no network request: no cross-origin rule is
+ * involved, and the Content Security Policy can forbid them all.
  */
-export const spaceFetch: typeof fetch = async (input, init = {}) => {
-  const url = input instanceof Request ? input.url : String(input);
-  const headers = Object.fromEntries(new Headers(init.headers ?? {}));
-  if (init.body != null && typeof init.body !== "string") {
-    throw new TypeError("The shell sends text bodies only.");
-  }
-  let answer: SpaceResponse;
-  try {
-    answer = await invoke<SpaceResponse>("space_fetch", {
-      request: { url, method: init.method ?? "GET", headers, body: init.body ?? null },
+export function installFetch(): void {
+  const browser = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const request = input instanceof Request ? input : null;
+    const url = new URL(request ? request.url : String(input), window.location.href);
+    const called = FUNCTION.exec(url.pathname);
+    if (!called) return browser(input, init);
+    const body = request ? await request.clone().text() : init.body;
+    if (body != null && typeof body !== "string") throw new TypeError("The shell sends text bodies only.");
+    let answer: SpaceResponse;
+    try {
+      answer = await invoke<SpaceResponse>("call", { name: called[1], body: body || null });
+    } catch (error) {
+      throw new TypeError(error === "offline" ? "The Space cannot be reached." : String(error));
+    }
+    return new Response(EMPTY_BODY_STATUSES.includes(answer.status) ? null : answer.body, {
+      status: answer.status,
+      headers: answer.headers,
     });
-  } catch (error) {
-    throw new TypeError(error === "offline" ? "The Space cannot be reached." : String(error));
-  }
-  return new Response(EMPTY_BODY_STATUSES.includes(answer.status) ? null : answer.body, {
-    status: answer.status,
-    headers: answer.headers,
-  });
-};
+  };
+}
+
+/**
+ * Tell the shell what goes wrong in the page. A debug build prints it next to the calls it
+ * prints (`npm run tauri dev`); a release build drops it.
+ */
+export function installPageLog(): void {
+  const say = (message: string) => void invoke("page_log", { message }).catch(() => {});
+  window.addEventListener("error", (event) => say(`error: ${event.message} (${event.filename}:${event.lineno})`));
+  window.addEventListener("unhandledrejection", (event) => say(`unhandled: ${String(event.reason)}`));
+  document.addEventListener("securitypolicyviolation", (event) =>
+    say(`blocked by the Content Security Policy: ${event.violatedDirective} ${event.blockedURI}`),
+  );
+  window.addEventListener("DOMContentLoaded", () => say(`loaded ${window.location.pathname}`));
+}
 
 const INTERACTIVE =
   "a[href],button,input,select,textarea,label,summary,[contenteditable],[role=button],[data-sf-no-drag]";
@@ -91,20 +107,11 @@ const INTERACTIVE =
 const TITLE_STRIP = 28;
 
 /**
- * Make the page behave like a window. Call once, before the first render: native.css keys on
- * the attributes this sets on <html>.
+ * Make the page behave like a window. Called before the page's first element exists: native.css
+ * keys on the attributes this sets on <html>.
  */
 export function installWindowChrome(): void {
   const root = document.documentElement;
-  if (!native) {
-    // In a browser the screens keep native.css's neutral look. `?desktop=macos` previews the
-    // macOS one there, without the window material.
-    if (new URLSearchParams(location.search).get("desktop") === "macos") {
-      root.dataset.sfDesktop = "macos";
-      root.dataset.sfDesktopTitlebar = "overlay";
-    }
-    return;
-  }
   // tauri.conf.json gives the window an overlay title bar and the sidebar material.
   root.dataset.sfDesktop = "macos";
   root.dataset.sfDesktopTitlebar = "overlay";

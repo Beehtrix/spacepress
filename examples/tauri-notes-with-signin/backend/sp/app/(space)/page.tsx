@@ -1,13 +1,18 @@
-// The Space's home page: what the app is, and the download. `spacepress build` copies
-// public/downloads/ to the site root, so the link below is a file this Space serves itself.
+// The Space's home page: what the app is, and the download. The published folder's
+// public/downloads/ is copied to the site root, so the link below is a file the Space serves itself.
 import icon from "./icon.svg";
 
 const VERSION = "0.1.0";
-const DOWNLOAD = `/downloads/Space-Notes-${VERSION}-macos-arm64.zip`;
+const FILE = `/downloads/Space-Notes-${VERSION}-macos-arm64.zip`;
 // The app and this Space are an example in the SpacePress repository.
 const SOURCE = "https://github.com/spacefast/spacepress/tree/main/examples/tauri-notes-with-signin";
 
 export default function Home() {
+  // The Space serves the file itself (FILE is a path of its own). When the pages are exported for
+  // the desktop app (../../../../desktop/scripts/screens.mjs) the file is not among them, and an
+  // export refuses a link that leads nowhere. The app never opens this page, so that copy of it
+  // goes without the link.
+  const exporting = process.env.SPACE_NOTES_EXPORT === "1";
   return (
     <main>
       <header className="intro">
@@ -18,9 +23,11 @@ export default function Home() {
           you can read them.
         </p>
         <p>
-          <a className="download" href={DOWNLOAD} download>
-            Download for Mac
-          </a>
+          {!exporting && (
+            <a className="download" href={FILE} download>
+              Download for Mac
+            </a>
+          )}
           <a className="source" href={SOURCE}>
             SpacePress source code
           </a>

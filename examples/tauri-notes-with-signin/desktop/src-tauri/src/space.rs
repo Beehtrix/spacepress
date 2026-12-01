@@ -8,13 +8,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use reqwest::Method;
 use security_framework::passwords::{delete_generic_password, get_generic_password, set_generic_password};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
 use tokio::sync::oneshot;
-use url::Url;
 
 /// The Space this app belongs to: the address Spacefast gave ../../backend when it was published.
 /// It is set when the app is built (build.rs), as `SPACE_NOTES_URL`.
@@ -165,7 +163,11 @@ pub fn offline_or(error: reqwest::Error) -> String {
 /// 401 on the first request, and the screens sign out then.
 #[tauri::command]
 pub fn account(space: State<'_, Space>) -> Option<Account> {
-    space.account()
+    let account = space.account();
+    // `tauri dev` says who the window starts as, next to the calls it prints.
+    #[cfg(debug_assertions)]
+    println!("account: {}", account.as_ref().map_or("signed out", |account| account.name.as_str()));
+    account
 }
 
 /// Sign out: forget the session here, then end it on the backend. Forgetting comes first, so the
@@ -181,15 +183,6 @@ pub async fn sign_out(space: State<'_, Space>) -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Deserialize)]
-pub struct SpaceRequest {
-    url: String,
-    method: String,
-    #[serde(default)]
-    headers: HashMap<String, String>,
-    body: Option<String>,
-}
-
 #[derive(Serialize)]
 pub struct SpaceResponse {
     status: u16,
@@ -197,27 +190,18 @@ pub struct SpaceResponse {
     body: String,
 }
 
-/// Headers the page doesn't get to choose.
-const OURS: [&str; 4] = ["authorization", "content-length", "cookie", "host"];
-
-/// `fetch` for the typed client in the web view: one of the backend's functions, run as the
-/// signed-in person. Each function takes the session as an input; this is where it is added.
+/// One call of the page to the backend: a function of ../../backend/sp/server.ts, by the name of
+/// its Ability (`list-notes`, `save-note`, ...), run as the signed-in person.
 ///
-/// The session only ever travels in a request's body. Every function of the backend is called
-/// with POST for that reason (see ../../backend/sp/server.ts), so no address carries it.
+/// The page names the function and gives its input. The address is this side's to know, and so
+/// is the session: each function takes it as an input, and this is where it is added. It only
+/// ever travels in a request's body, which is why every function is called with POST.
 #[tauri::command]
-pub async fn space_fetch(request: SpaceRequest, space: State<'_, Space>) -> Result<SpaceResponse, String> {
-    let url = Url::parse(&request.url).map_err(|_| "Not a URL.")?;
-    // The session goes to this app's own functions and nowhere else. The address is checked as
-    // it will be sent: parsing has already resolved any `..` in it.
-    if !url.as_str().starts_with(&format!("{}{ABILITIES}", space_url())) {
+pub async fn call(name: String, body: Option<String>, space: State<'_, Space>) -> Result<SpaceResponse, String> {
+    let named = !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-');
+    if !named {
         return Err("Not one of this app's functions.".into());
     }
-    // Every function is called with POST (../../backend/sp/server.ts).
-    if !request.method.eq_ignore_ascii_case("POST") {
-        return Err("This app's functions are called with POST.".into());
-    }
-    let method = Method::POST;
     let token = space
         .session
         .lock()
@@ -225,38 +209,29 @@ pub async fn space_fetch(request: SpaceRequest, space: State<'_, Space>) -> Resu
         .as_ref()
         .map(|session| session.token.clone());
 
-    // A call sends its input as `{"input": {...}}`. A request with no body gets no session.
-    let mut body = request.body;
-    if let (Some(token), Some(text)) = (token, &body) {
-        let mut sent: Value = serde_json::from_str(text).unwrap_or_else(|_| json!({}));
-        if !sent["input"].is_object() {
-            sent["input"] = json!({});
-        }
+    // A call sends its input as `{"input": {...}}`.
+    let mut sent: Value = body
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok())
+        .unwrap_or_else(|| json!({}));
+    if !sent["input"].is_object() {
+        sent["input"] = json!({});
+    }
+    if let Some(token) = token {
         sent["input"]["session"] = json!(token);
-        body = Some(sent.to_string());
     }
 
-    // `tauri dev` prints each request, the way a development server does.
+    // `tauri dev` prints each call, the way a development server does.
     #[cfg(debug_assertions)]
-    let line = format!("{method} {}", url.path());
-    let mut call = space.http.request(method, url);
-    for (name, value) in &request.headers {
-        if !OURS.contains(&name.to_ascii_lowercase().as_str()) {
-            call = call.header(name, value);
-        }
-    }
-    if let Some(body) = body {
-        call = call.body(body);
-    }
-    let answer = call.send().await.map_err(offline_or)?;
+    let line = format!("POST {name}");
+    let answer = space.http.post(ability(&name)).json(&sent).send().await.map_err(offline_or)?;
     let status = answer.status().as_u16();
     #[cfg(debug_assertions)]
-    eprintln!("{line} {status}");
-    let headers = answer
-        .headers()
-        .iter()
-        .filter_map(|(name, value)| Some((name.to_string(), value.to_str().ok()?.to_string())))
-        .collect();
+    println!("{line} {status}");
+    let mut headers = HashMap::new();
+    if let Some(kind) = answer.headers().get("content-type").and_then(|value| value.to_str().ok()) {
+        headers.insert("content-type".to_string(), kind.to_string());
+    }
     let body = answer.text().await.map_err(offline_or)?;
     Ok(SpaceResponse { status, headers, body })
 }

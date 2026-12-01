@@ -106,3 +106,14 @@
   overflow-x: auto;
   font: 0.875rem/1.5 ui-monospace, "SF Mono", Menlo, monospace;
 }
+
+/* The page a sign-in comes back to: a line or two, in the middle. */
+.landing .forward {
+  display: grid;
+  place-content: center;
+  min-height: 60vh;
+  text-align: center;
+}
+.landing .forward h1 {
+  font-size: 1.4rem;
+}
