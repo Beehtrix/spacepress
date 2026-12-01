@@ -70,8 +70,8 @@ export declare const api: {
   };
   readonly signIn: ActionRef<Actions["signIn"]["input"], Actions["signIn"]["output"], "mutation">;
   readonly signOut: ActionRef<Actions["signOut"]["input"], Actions["signOut"]["output"], "mutation">;
-  readonly whoAmI: QueryRef<Actions["whoAmI"]["input"], Actions["whoAmI"]["output"]>;
-  readonly listNotes: QueryRef<Actions["listNotes"]["input"], Actions["listNotes"]["output"]>;
+  readonly whoAmI: ActionRef<Actions["whoAmI"]["input"], Actions["whoAmI"]["output"], "mutation">;
+  readonly listNotes: ActionRef<Actions["listNotes"]["input"], Actions["listNotes"]["output"], "mutation">;
   readonly createNote: ActionRef<Actions["createNote"]["input"], Actions["createNote"]["output"], "mutation">;
   readonly saveNote: ActionRef<Actions["saveNote"]["input"], Actions["saveNote"]["output"], "mutation">;
   readonly pinNote: ActionRef<Actions["pinNote"]["input"], Actions["pinNote"]["output"], "mutation">;

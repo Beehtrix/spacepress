@@ -7,16 +7,8 @@ export const SCHEMA = {
 		"actions": {
 			"signIn": { "ability": "sign-in" },
 			"signOut": { "ability": "sign-out" },
-			"whoAmI": {
-				"ability": "who-am-i",
-				"readonly": true,
-				"idempotent": true
-			},
-			"listNotes": {
-				"ability": "list-notes",
-				"readonly": true,
-				"idempotent": true
-			},
+			"whoAmI": { "ability": "who-am-i" },
+			"listNotes": { "ability": "list-notes" },
 			"createNote": { "ability": "create-note" },
 			"saveNote": { "ability": "save-note" },
 			"pinNote": { "ability": "pin-note" },

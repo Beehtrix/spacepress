@@ -13,14 +13,10 @@ export const SCHEMA = {
         "ability": "sign-out"
       },
       "whoAmI": {
-        "ability": "who-am-i",
-        "readonly": true,
-        "idempotent": true
+        "ability": "who-am-i"
       },
       "listNotes": {
-        "ability": "list-notes",
-        "readonly": true,
-        "idempotent": true
+        "ability": "list-notes"
       },
       "createNote": {
         "ability": "create-note"

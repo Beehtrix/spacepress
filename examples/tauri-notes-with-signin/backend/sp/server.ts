@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { mutation, query, type ReadOnlyDb } from "spacepress";
+import { mutation, type ReadOnlyDb } from "spacepress";
 import { HttpError } from "spacepress/server";
 
-// Where Spacefast says who an access token belongs to (the `userinfoEndpoint` of the OAuth app).
+// Spacefast's OpenID Connect endpoints: where a sign-in code is traded for tokens, and where
+// Spacefast says who an access token belongs to.
+const TOKEN = "https://api.spacefast.com/v1/auth/oauth2/token";
 const USERINFO = "https://api.spacefast.com/v1/auth/oauth2/userinfo";
 const SESSION_DAYS = 30;
 
@@ -40,26 +42,56 @@ async function own(db: ReadOnlyDb, owner: string, id: number): Promise<number> {
 
 /**
  * Sign in with Spacefast, the last step. The app ran the OAuth flow in the person's browser and
- * holds a Spacefast access token; this trades it for a session of this app. Spacefast itself says
- * whose token it is, so nothing the app sends is trusted for that.
+ * holds the code Spacefast answered with, and the PKCE verifier that goes with it. This trades
+ * them for tokens itself, as this Space's own OAuth app (`SPACE_NOTES_CLIENT_ID`, a variable of
+ * the Space), and then for a session of this app.
+ *
+ * The trade is what ties a session to this app: Spacefast honors a code only for the OAuth app it
+ * was issued to. Were the app to send an access token instead, any other Sign in with Spacefast
+ * app a person uses could send theirs and read their notes.
  */
-export const signIn = mutation({ access: "anyone", rateLimit: "10/min", agents: false }, async ({ db }, { accessToken }: { accessToken: string }) => {
-  const answer = await fetch(USERINFO, { headers: { authorization: `Bearer ${accessToken}` } });
-  if (!answer.ok) throw new HttpError(401, "unauthenticated", "Spacefast did not accept the sign-in.");
-  const person = (await answer.json()) as { sub?: string; name?: string };
-  const owner = person.sub;
-  if (!owner) throw new HttpError(401, "unauthenticated", "Spacefast did not say who signed in.");
+export const signIn = mutation(
+  { access: "anyone", rateLimit: "10/min", agents: false },
+  async ({ db }, { code, verifier, redirectUri }: { code: string; verifier: string; redirectUri: string }) => {
+    const clientId = process.env.SPACE_NOTES_CLIENT_ID;
+    if (!clientId) throw new HttpError(500, "not_configured", "This Space has no SPACE_NOTES_CLIENT_ID.");
 
-  const session = randomBytes(32).toString("base64url");
-  const name = person.name ?? "";
-  await db.system.sessions.create({
-    tokenHash: sha256(session),
-    owner,
-    name,
-    expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString(),
-  });
-  return { session, name };
-});
+    // The redirect URL is the app's to say: Spacefast checks it against the one the sign-in began
+    // with, and against the OAuth app's own list.
+    const trade = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      code_verifier: verifier,
+    });
+    const traded = await fetch(TOKEN, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: trade.toString(),
+    });
+    if (!traded.ok) throw new HttpError(401, "unauthenticated", "Spacefast did not accept the sign-in.");
+    const tokens = (await traded.json()) as { access_token?: string };
+    const accessToken = tokens.access_token;
+    if (!accessToken) throw new HttpError(401, "unauthenticated", "Spacefast did not accept the sign-in.");
+
+    const answer = await fetch(USERINFO, { headers: { authorization: `Bearer ${accessToken}` } });
+    if (!answer.ok) throw new HttpError(401, "unauthenticated", "Spacefast did not say who signed in.");
+    const person = (await answer.json()) as { sub?: string; name?: string };
+    const owner = person.sub;
+    if (!owner) throw new HttpError(401, "unauthenticated", "Spacefast did not say who signed in.");
+
+    const session = randomBytes(32).toString("base64url");
+    const name = person.name ?? "";
+    await db.system.sessions.create({
+      tokenHash: sha256(session),
+      owner,
+      name,
+      expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000).toISOString(),
+    });
+    return { session, name };
+  },
+);
 
 export const signOut = mutation({ access: "anyone", agents: false }, async ({ db }, { session }: { session?: string }) => {
   const row = await db.system.sessions.get({ tokenHash: sha256(session ?? "") });
@@ -67,13 +99,17 @@ export const signOut = mutation({ access: "anyone", agents: false }, async ({ db
   return { ok: true };
 });
 
+// The two reads below are `mutation`s on purpose. A `query` is called with GET, its input in the
+// address, and the input here carries the session: a credential in an address ends up in access
+// logs and error reports. A mutation is called with POST, its input in the body.
+
 /** Who the session is, or a 401 once it has ended. */
-export const whoAmI = query({ access: "anyone", agents: false }, async ({ db }, { session }: { session?: string }) => {
+export const whoAmI = mutation({ access: "anyone", agents: false }, async ({ db }, { session }: { session?: string }) => {
   return { name: (await sessionOf(db, session)).name };
 });
 
 /** The person's notes: pinned first, then the latest edit. `search` matches the text. */
-export const listNotes = query({ access: "anyone", agents: false }, async ({ db }, { session, search }: { session?: string; search?: string }) => {
+export const listNotes = mutation({ access: "anyone", agents: false }, async ({ db }, { session, search }: { session?: string; search?: string }) => {
   const owner = await ownerOf(db, session);
   return await db.system.notes.list({
     // No search is `%%`, which every note matches.

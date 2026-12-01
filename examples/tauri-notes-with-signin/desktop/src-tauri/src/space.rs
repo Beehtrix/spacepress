@@ -22,8 +22,9 @@ const SPACE_URL: &str = env!("SPACE_NOTES_URL");
 /// The backend's functions (../../backend/sp/server.ts), as the WordPress Abilities they are.
 const ABILITIES: &str = "/wp-json/wp-abilities/v1/abilities/tauri-notes/";
 
+/// The Keychain item: one per Space, named by the Space's address. A build for another Space, a
+/// local `spacepress dev` included, never reads this one's session or sends it there.
 const SERVICE: &str = "dev.spacepress.examples.tauri-notes-with-signin";
-const ACCOUNT: &str = "session";
 
 /// The Space's address.
 pub fn space_url() -> String {
@@ -53,8 +54,16 @@ pub struct Account {
 pub struct Space {
     pub http: reqwest::Client,
     session: Mutex<Option<Session>>,
-    /// Calls off the sign-in the person is in the middle of, when sent or dropped.
-    pub sign_in: Mutex<Option<oneshot::Sender<()>>>,
+    sign_in: Mutex<SignIn>,
+}
+
+/// The sign-in the person is in the middle of, if any.
+#[derive(Default)]
+struct SignIn {
+    /// Counts sign-ins begun and called off. Only the one whose number this still is may finish.
+    attempt: u64,
+    /// Calls that sign-in off, when dropped.
+    call_off: Option<oneshot::Sender<()>>,
 }
 
 impl Space {
@@ -66,14 +75,31 @@ impl Space {
             .timeout(Duration::from_secs(30))
             .build()
             .expect("the HTTP client");
-        let kept = get_generic_password(SERVICE, ACCOUNT)
+        let kept = get_generic_password(SERVICE, SPACE_URL)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Space {
             http,
             session: Mutex::new(kept),
-            sign_in: Mutex::new(None),
+            sign_in: Mutex::default(),
         }
+    }
+
+    /// Begin a sign-in, calling off the one before: the latest wins. Answers with this one's
+    /// number, for `keep`, and with what resolves when it is called off in turn.
+    pub fn begin_sign_in(&self) -> (u64, oneshot::Receiver<()>) {
+        let (call_off, called_off) = oneshot::channel();
+        let mut sign_in = self.sign_in.lock().unwrap();
+        sign_in.attempt += 1;
+        sign_in.call_off = Some(call_off);
+        (sign_in.attempt, called_off)
+    }
+
+    /// Call off the sign-in under way, wherever it has got to.
+    pub fn call_off_sign_in(&self) {
+        let mut sign_in = self.sign_in.lock().unwrap();
+        sign_in.attempt += 1;
+        sign_in.call_off = None;
     }
 
     pub fn account(&self) -> Option<Account> {
@@ -84,18 +110,33 @@ impl Space {
         })
     }
 
-    pub fn keep(&self, token: String, name: String) -> Result<Account, String> {
+    /// Keep the session sign-in number `attempt` ended with, unless that sign-in was called off
+    /// meanwhile (by a later one, or by signing out): then nothing is kept, and the answer is
+    /// "superseded". Checking and keeping happen under one lock, so neither can slip between.
+    pub fn keep(&self, attempt: u64, token: String, name: String) -> Result<Account, String> {
+        let mut sign_in = self.sign_in.lock().unwrap();
+        if sign_in.attempt != attempt {
+            return Err("superseded".into());
+        }
         let session = Session { token, name };
         let bytes = serde_json::to_vec(&session).map_err(|error| error.to_string())?;
-        set_generic_password(SERVICE, ACCOUNT, &bytes)
+        set_generic_password(SERVICE, SPACE_URL, &bytes)
             .map_err(|error| format!("The Keychain refused the session: {error}"))?;
         *self.session.lock().unwrap() = Some(session);
+        sign_in.call_off = None;
         Ok(self.account().expect("just kept"))
     }
 
     fn forget(&self) -> Option<Session> {
-        let _ = delete_generic_password(SERVICE, ACCOUNT);
+        let _ = delete_generic_password(SERVICE, SPACE_URL);
         self.session.lock().unwrap().take()
+    }
+
+    /// End a session on the backend. Signing out does, and so does a sign-in that was called off
+    /// after the backend had already started one.
+    pub async fn end(&self, token: &str) {
+        let end = self.http.post(ability("sign-out")).json(&json!({ "input": { "session": token } }));
+        let _ = end.send().await;
     }
 }
 
@@ -118,14 +159,10 @@ pub fn account(space: State<'_, Space>) -> Option<Account> {
 /// when the Space cannot be reached.
 #[tauri::command]
 pub async fn sign_out(space: State<'_, Space>) -> Result<(), String> {
-    // A sign-in still waiting in the browser must not land after this.
-    space.sign_in.lock().unwrap().take();
+    // A sign-in still under way must not land after this, wherever it has got to.
+    space.call_off_sign_in();
     if let Some(session) = space.forget() {
-        let end = space
-            .http
-            .post(ability("sign-out"))
-            .json(&json!({ "input": { "session": session.token } }));
-        let _ = end.send().await;
+        space.end(&session.token).await;
     }
     Ok(())
 }
@@ -151,9 +188,12 @@ const OURS: [&str; 4] = ["authorization", "content-length", "cookie", "host"];
 
 /// `fetch` for the typed client in the web view: one of the backend's functions, run as the
 /// signed-in person. Each function takes the session as an input; this is where it is added.
+///
+/// The session only ever travels in a request's body. Every function of the backend is called
+/// with POST for that reason (see ../../backend/sp/server.ts), so no address carries it.
 #[tauri::command]
 pub async fn space_fetch(request: SpaceRequest, space: State<'_, Space>) -> Result<SpaceResponse, String> {
-    let mut url = Url::parse(&request.url).map_err(|_| "Not a URL.")?;
+    let url = Url::parse(&request.url).map_err(|_| "Not a URL.")?;
     // The session goes to this app's own functions and nowhere else.
     if !request.url.starts_with(&format!("{}{ABILITIES}", space_url())) {
         return Err("Not one of this app's functions.".into());
@@ -166,36 +206,15 @@ pub async fn space_fetch(request: SpaceRequest, space: State<'_, Space>) -> Resu
         .as_ref()
         .map(|session| session.token.clone());
 
-    // A write sends its input as `{"input": {...}}`; a read sends it as `?input=<JSON>`.
+    // A call sends its input as `{"input": {...}}`. A request with no body gets no session.
     let mut body = request.body;
-    if let Some(token) = token {
-        let with_session = |input: Option<&str>| {
-            let mut input: Value = input
-                .and_then(|text| serde_json::from_str(text).ok())
-                .unwrap_or_else(|| json!({}));
-            input["session"] = json!(token);
-            input
-        };
-        if let Some(text) = &body {
-            let mut sent: Value = serde_json::from_str(text).unwrap_or_else(|_| json!({}));
-            sent["input"] = with_session(sent.get("input").map(Value::to_string).as_deref());
-            body = Some(sent.to_string());
-        } else {
-            let kept: Vec<(String, String)> = url
-                .query_pairs()
-                .into_owned()
-                .filter(|(name, _)| name != "input")
-                .collect();
-            let input = url
-                .query_pairs()
-                .find(|(name, _)| name == "input")
-                .map(|(_, value)| value.into_owned());
-            let input = with_session(input.as_deref()).to_string();
-            url.query_pairs_mut()
-                .clear()
-                .extend_pairs(kept)
-                .append_pair("input", &input);
+    if let (Some(token), Some(text)) = (token, &body) {
+        let mut sent: Value = serde_json::from_str(text).unwrap_or_else(|_| json!({}));
+        if !sent["input"].is_object() {
+            sent["input"] = json!({});
         }
+        sent["input"]["session"] = json!(token);
+        body = Some(sent.to_string());
     }
 
     // `tauri dev` prints each request, the way a development server does.

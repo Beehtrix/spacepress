@@ -16,7 +16,9 @@ fn main() {
     for name in REQUIRED.into_iter().chain(OPTIONAL) {
         println!("cargo:rerun-if-env-changed={name}");
         let value = std::env::var(name).ok().or_else(|| from_file(&file, name)).unwrap_or_default();
-        let value = value.trim().trim_end_matches('/');
+        // The Space's address is written without its last slash, so paths can follow it. The
+        // redirect URL is left to the letter: it must equal the one registered on the OAuth app.
+        let value = if name == "SPACE_NOTES_URL" { value.trim().trim_end_matches('/') } else { value.trim() };
         if value.is_empty() && REQUIRED.contains(&name) {
             panic!(
                 "{name} is not set. Set it in the environment or in desktop/.env.local \

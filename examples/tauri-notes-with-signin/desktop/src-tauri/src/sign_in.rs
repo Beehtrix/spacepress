@@ -9,14 +9,15 @@
 //! 2. waits on this computer (`127.0.0.1`, a port of its own) for the browser to come back with
 //!    a code. Spacefast sends it to the OAuth app's redirect URL, a page the Space serves
 //!    (../../backend/sp/app/callback/route.ts), and that page hands it on to this port;
-//! 3. trades the code, and the answer to the challenge, for tokens;
-//! 4. hands the access token to the Space's backend, which asks Spacefast whose it is and starts
-//!    a session of its own (../../backend/sp/server.ts `signIn`).
+//! 3. hands the code, and the answer to the challenge, to the Space's backend
+//!    (../../backend/sp/server.ts `signIn`). The backend trades them for tokens as this app's
+//!    OAuth client, asks Spacefast who signed in, and starts a session of its own.
 //!
 //! The code crosses the browser and that page, and is worth nothing there: only this process
-//! holds the PKCE verifier that trades it.
+//! holds the PKCE verifier that trades it. And the backend trades it under its own client ID, so
+//! a code or a token issued to any other app starts no session here.
 //!
-//! Only that last session is kept. The Spacefast tokens are used once and dropped.
+//! Only that session is kept. The app never holds a Spacefast token.
 
 use std::net::Ipv4Addr;
 use std::time::Duration;
@@ -29,7 +30,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
 use tokio::time::{sleep, timeout, timeout_at, Instant};
 use url::Url;
 
@@ -77,9 +77,8 @@ struct Reply {
 #[tauri::command]
 pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account, String> {
     // One sign-in at a time, and the latest wins: the app cannot see a tab the person closed, so
-    // asking again starts over. Replacing the sender calls the one before off.
-    let (call_off, mut called_off) = oneshot::channel::<()>();
-    *space.sign_in.lock().unwrap() = Some(call_off);
+    // asking again starts over, and calls the one before off.
+    let (attempt, mut called_off) = space.begin_sign_in();
 
     let discovery: Value = space
         .http
@@ -90,12 +89,11 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
         .json()
         .await
         .map_err(|_| "Spacefast did not describe its sign-in.")?;
-    let endpoint = |name: &str| {
-        let url = discovery[name].as_str().and_then(|url| Url::parse(url).ok());
-        url.filter(|url| url.scheme() == "https")
-            .ok_or("Spacefast did not describe its sign-in.")
-    };
-    let (mut authorize, token_endpoint) = (endpoint("authorization_endpoint")?, endpoint("token_endpoint")?);
+    let mut authorize = discovery["authorization_endpoint"]
+        .as_str()
+        .and_then(|url| Url::parse(url).ok())
+        .filter(|url| url.scheme() == "https")
+        .ok_or("Spacefast did not describe its sign-in.")?;
 
     // The port is the one the callback page knows, so a sign-in called off a moment ago may still
     // hold it for an instant.
@@ -111,9 +109,9 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
         }
     };
 
-    // 1. The browser. `state` ties the answer to this sign-in, `nonce` ties the ID token to it,
-    // and only the holder of `verifier` can trade the code.
-    let (state, nonce, verifier) = (random(), random(), random());
+    // 1. The browser. `state` ties the answer to this sign-in, and only the holder of `verifier`
+    // can trade the code.
+    let (state, verifier) = (random(), random());
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     authorize
         .query_pairs_mut()
@@ -122,7 +120,6 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
         .append_pair("redirect_uri", &redirect_uri())
         .append_pair("scope", SCOPE)
         .append_pair("state", &state)
-        .append_pair("nonce", &nonce)
         .append_pair("code_challenge", &challenge)
         .append_pair("code_challenge_method", "S256")
         // The browser may hold several accounts, or one the person did not mean: they always see
@@ -150,8 +147,16 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
             _ => answer_browser(&mut stream, "404 Not Found", "text/plain", "Not found.").await,
         }
     };
+    // The answer is in: give the port back before the slow part, for the sign-in after this one.
+    drop(listener);
 
-    let signed_in = finish(&space, &token_endpoint, &reply, &verifier, &nonce).await;
+    // 3. The backend. Starting over or signing out still calls this off, to the last moment:
+    // `finish` keeps the session only while this is the sign-in under way.
+    let signed_in = tokio::select! {
+        biased;
+        _ = &mut called_off => Err("superseded".into()),
+        signed_in = finish(&space, attempt, &reply, &verifier) => signed_in,
+    };
     // Tell the person in the browser how it went, then bring them back.
     answer_browser(
         &mut stream,
@@ -160,20 +165,16 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
         &page(signed_in.is_ok()),
     )
     .await;
-    if let Some(window) = app.get_webview_window("main") {
-        let _ = window.set_focus();
+    if signed_in.is_ok() {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_focus();
+        }
     }
     signed_in
 }
 
-/// Steps 3 and 4: the code for tokens, then the access token for a session on the backend.
-async fn finish(
-    space: &Space,
-    token_endpoint: &Url,
-    reply: &Reply,
-    verifier: &str,
-    nonce: &str,
-) -> Result<Account, String> {
+/// Step 3: the code and the PKCE verifier for a session on the backend.
+async fn finish(space: &Space, attempt: u64, reply: &Reply, verifier: &str) -> Result<Account, String> {
     // The answer names who sent it (RFC 9207): one from anywhere else is not Spacefast's.
     if reply.iss.as_deref().is_some_and(|iss| iss != ISSUER) {
         return Err("The sign-in answer did not come from Spacefast.".into());
@@ -181,78 +182,34 @@ async fn finish(
     // No code: the person said no, or Spacefast did.
     let code = reply.code.as_deref().ok_or("The sign-in was not approved.")?;
 
-    let redirect_uri = redirect_uri();
-    let exchange = [
-        ("grant_type", "authorization_code"),
-        ("code", code),
-        ("redirect_uri", redirect_uri.as_str()),
-        ("client_id", CLIENT_ID),
-        ("code_verifier", verifier),
-    ];
-    let answer = space
-        .http
-        .post(token_endpoint.clone())
-        .form(&exchange)
-        .send()
-        .await
-        .map_err(offline_or)?;
-    if !answer.status().is_success() {
-        return Err(format!(
-            "Spacefast refused the sign-in (HTTP {}).",
-            answer.status().as_u16()
-        ));
-    }
-    let tokens: Value = answer
-        .json()
-        .await
-        .map_err(|_| "Spacefast answered the sign-in with something else.")?;
-    // The ID token came straight from Spacefast over TLS, so its signature adds nothing here
-    // (OpenID Connect Core 3.1.3.7). Its claims still must be about this app and this sign-in.
-    let claims = tokens["id_token"]
-        .as_str()
-        .and_then(claims_of)
-        .ok_or("Spacefast sent no ID token.")?;
-    let about_us = claims["iss"] == ISSUER
-        && claims["nonce"] == nonce
-        && (claims["aud"] == CLIENT_ID
-            || claims["aud"]
-                .as_array()
-                .is_some_and(|all| all.contains(&json!(CLIENT_ID))));
-    if !about_us {
-        return Err("The ID token is not for this sign-in.".into());
-    }
-    let access_token = tokens["access_token"]
-        .as_str()
-        .ok_or("Spacefast sent no access token.")?;
-
-    // The backend asks Spacefast whose token this is, and answers with a session of its own.
-    let started = space
-        .http
-        .post(ability("sign-in"))
-        .json(&json!({ "input": { "accessToken": access_token } }));
+    // The backend trades the code as this app's OAuth client, so Spacefast refuses a code that
+    // was issued to any other. It needs the redirect URL the sign-in began with to do it.
+    let started = space.http.post(ability("sign-in")).json(&json!({
+        "input": { "code": code, "verifier": verifier, "redirectUri": redirect_uri() }
+    }));
     let answer = started.send().await.map_err(offline_or)?;
     let status = answer.status().as_u16();
     let session: Value = answer.json().await.unwrap_or_default();
-    match (session["session"].as_str(), session["name"].as_str()) {
-        (Some(token), name) if status < 300 => space.keep(token.to_string(), name.unwrap_or_default().to_string()),
-        _ => Err(match session["message"].as_str() {
+    let (Some(token), true) = (session["session"].as_str(), status < 300) else {
+        return Err(match session["message"].as_str() {
             Some(message) => message.to_string(),
             None => format!("The Space refused the sign-in (HTTP {status})."),
-        }),
+        });
+    };
+    let name = session["name"].as_str().unwrap_or_default().to_string();
+    let kept = space.keep(attempt, token.to_string(), name);
+    if kept.is_err() {
+        // Called off while the backend was answering: the session it started is nobody's.
+        space.end(token).await;
     }
+    kept
 }
 
-/// 32 random bytes as text: a `state`, a `nonce`, or a PKCE verifier (43 characters).
+/// 32 random bytes as text: a `state`, or a PKCE verifier (43 characters).
 fn random() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("the system's random source");
     URL_SAFE_NO_PAD.encode(bytes)
-}
-
-/// The claims of a JWT, unverified.
-fn claims_of(token: &str) -> Option<Value> {
-    let payload = token.split('.').nth(1)?;
-    serde_json::from_slice(&URL_SAFE_NO_PAD.decode(payload).ok()?).ok()
 }
 
 /// The browser's request, when it carries Spacefast's answer: `GET /callback?state=...`.

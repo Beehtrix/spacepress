@@ -767,9 +767,11 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "accessToken": { "type": "string" }
+                  "code": { "type": "string" },
+                  "verifier": { "type": "string" },
+                  "redirectUri": { "type": "string" }
                 },
-                "required": ["accessToken"]
+                "required": ["code", "verifier", "redirectUri"]
               }
             }
           }
@@ -908,61 +910,6 @@
           "422": { "$ref": "#/components/responses/Problem" },
           "default": { "$ref": "#/components/responses/Problem" }
         }
-      },
-      "get": {
-        "tags": ["Actions"],
-        "operationId": "actions.whoAmI.read",
-        "summary": "Call whoAmI with GET",
-        "x-spacepress-access": "anyone",
-        "security": [
-          {},
-          { "cookie": [], "nonce": [] },
-          { "applicationPassword": [] },
-          { "bearer": [] }
-        ],
-        "description": "Runs the read-only `whoAmI` action. The input is `?input=<json>`; without it, the other query arguments are the input, as strings.\n\nAccess: Anyone may do this, signed in or not.",
-        "parameters": [
-          {
-            "name": "input",
-            "in": "query",
-            "description": "The action's input, as JSON.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "session": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The action's result.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "object",
-                      "properties": {
-                        "name": { "type": "string" }
-                      },
-                      "required": ["name"]
-                    }
-                  },
-                  "required": ["data"]
-                }
-              }
-            }
-          },
-          "400": { "$ref": "#/components/responses/Problem" },
-          "422": { "$ref": "#/components/responses/Problem" },
-          "default": { "$ref": "#/components/responses/Problem" }
-        }
       }
     },
     "/actions/listNotes": {
@@ -993,85 +940,6 @@
             }
           }
         },
-        "responses": {
-          "200": {
-            "description": "The action's result.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "data": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "id": { "type": ["number", "null"] },
-                          "owner": { "type": "string" },
-                          "body": { "type": "string" },
-                          "title": { "type": "string" },
-                          "pinned": { "type": "boolean" },
-                          "author": { "type": ["number", "null"] },
-                          "createdAt": { "type": "string" },
-                          "updatedAt": { "type": "string" },
-                          "deletedAt": { "type": ["string", "null"] },
-                          "deletedBy": { "type": ["number", "null"] }
-                        },
-                        "required": [
-                          "id",
-                          "owner",
-                          "body",
-                          "title",
-                          "pinned",
-                          "author",
-                          "createdAt",
-                          "updatedAt",
-                          "deletedAt",
-                          "deletedBy"
-                        ]
-                      }
-                    }
-                  },
-                  "required": ["data"]
-                }
-              }
-            }
-          },
-          "400": { "$ref": "#/components/responses/Problem" },
-          "422": { "$ref": "#/components/responses/Problem" },
-          "default": { "$ref": "#/components/responses/Problem" }
-        }
-      },
-      "get": {
-        "tags": ["Actions"],
-        "operationId": "actions.listNotes.read",
-        "summary": "Call listNotes with GET",
-        "x-spacepress-access": "anyone",
-        "security": [
-          {},
-          { "cookie": [], "nonce": [] },
-          { "applicationPassword": [] },
-          { "bearer": [] }
-        ],
-        "description": "Runs the read-only `listNotes` action. The input is `?input=<json>`; without it, the other query arguments are the input, as strings.\n\nAccess: Anyone may do this, signed in or not.",
-        "parameters": [
-          {
-            "name": "input",
-            "in": "query",
-            "description": "The action's input, as JSON.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "session": { "type": "string" },
-                    "search": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "The action's result.",

@@ -42,14 +42,18 @@ environment, and stops the build with a message when one is missing.
 | `SPACE_NOTES_CLIENT_ID`    | The client ID of the team's OAuth app.                                                               | `cb9a573c-69eb-45e6-861f-725dcefcd435` |
 | `SPACE_NOTES_REDIRECT_URL` | Optional. The redirect URL registered on the OAuth app, when it is not `<SPACE_NOTES_URL>/callback`. | not set                                |
 
-None of them is a secret, and the example has none: the app is a public OAuth client, so there is
-no client secret, and the Space has no variables to set. The values in the last column build the
-app against the Space above. To sign in to it you need a Spacefast account; for your own team,
-follow the next section.
+The backend takes one, as a variable of the Space (`sf env set`, or the Space's settings):
 
-The backend reads no settings. Two addresses are fixed in the source because they are Spacefast's
-and the same for everyone: the OpenID Connect issuer in `sign_in.rs` and the userinfo endpoint in
-`server.ts`.
+| Name                    | What it is                                                                                    | This example's own                     |
+| ----------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `SPACE_NOTES_CLIENT_ID` | The same client ID. The backend trades sign-in codes under it, so only this OAuth app's codes work. | `cb9a573c-69eb-45e6-861f-725dcefcd435` |
+
+None of them is a secret, and the example has none: the app is a public OAuth client, so there is
+no client secret. The values in the last column build the app against the Space above. To sign in
+to it you need a Spacefast account; for your own team, follow the next section.
+
+Two addresses are fixed in the source because they are Spacefast's and the same for everyone: the
+OpenID Connect issuer in `sign_in.rs`, and the token and userinfo endpoints in `server.ts`.
 
 ## Set it up for your own team
 
@@ -57,6 +61,12 @@ and the same for everyone: the OpenID Connect issuer in `sign_in.rs` and the use
 
 Publish `backend/` as a Space (`sf publish` from `backend/`, or your agent's Spacefast connector).
 Its address is `SPACE_NOTES_URL`.
+
+Once the OAuth app below exists, give the Space its client ID:
+
+```sh
+sf env set SPACE_NOTES_CLIENT_ID <client id>
+```
 
 Then set who can reach it. A new Space is private, and neither the app nor a browser in the middle
 of signing in has a session on it.
@@ -112,21 +122,23 @@ The app is a **Sign in with Spacefast app** of your team (an OAuth app). A deskt
 secret, so it is a public client and proves itself with PKCE.
 
 1. **The browser.** [`sign_in.rs`](desktop/src-tauri/src/sign_in.rs) opens Spacefast's
-   authorization page with a PKCE challenge, a `state` and a `nonce`, and listens on a port on
-   this Mac (`http://127.0.0.1:47811/callback`). The app never shows a sign-in form: the
-   person's browser has their account, their password manager and their passkeys.
+   authorization page with a PKCE challenge and a `state`, and listens on a port on this Mac
+   (`http://127.0.0.1:47811/callback`). The app never shows a sign-in form: the person's browser
+   has their account, their password manager and their passkeys.
 2. **The code.** Spacefast sends the browser to the OAuth app's redirect URL with a code. That
    URL is the Space's `/callback`. The page hands the browser on to the port, and only to that
-   fixed address. The app checks the `state` and who answered, trades the code and the PKCE
-   verifier for tokens, and checks that the ID token is for this app and this sign-in. The code
-   crosses the page, and is worth nothing there without the verifier.
-3. **The session.** The app hands the access token to the backend's `signIn`
-   ([`server.ts`](backend/sp/server.ts)). The backend asks Spacefast's userinfo endpoint whose
-   token it is, so nothing the app claims is trusted, and answers with a session token of its
-   own. It stores only the token's SHA-256, next to the person's Spacefast account id (`sub`).
-4. **After that**, the Spacefast tokens are dropped. The session token lives in the macOS
-   Keychain; [`space.rs`](desktop/src-tauri/src/space.rs) adds it to every call, so it never
-   reaches the web view.
+   fixed address. The app checks the `state` and who answered. The code crosses the page, and is
+   worth nothing there without the PKCE verifier, which never left the app.
+3. **The session.** The app hands the code and the verifier to the backend's `signIn`
+   ([`server.ts`](backend/sp/server.ts)). The backend trades them for tokens itself, under its
+   own client ID, and asks Spacefast's userinfo endpoint who signed in. Spacefast honors a code
+   only for the OAuth app it was issued to, so a code or a token from any other Sign in with
+   Spacefast app starts no session here. The backend answers with a session token of its own. It
+   stores only the token's SHA-256, next to the person's Spacefast account id (`sub`).
+4. **After that**, the Spacefast tokens are dropped; the app never held them. The session token
+   lives in the macOS Keychain, in an item named by the Space's address, so a build for another
+   Space never reads it. [`space.rs`](desktop/src-tauri/src/space.rs) adds it to the body of
+   every call, so it never reaches the web view or an address.
 
 Every function in `server.ts` starts by finding the session, and reads or changes only that
 person's notes.
@@ -186,7 +198,7 @@ locally and build the app against it. The sign-in is still the real one, so the 
 stays the published Space's:
 
 ```sh
-../../target/release/spacepress dev backend --port 8897
+SPACE_NOTES_CLIENT_ID=<client id> ../../target/release/spacepress dev backend --port 8897
 cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
   SPACE_NOTES_REDIRECT_URL=https://<your-space>/callback npm run tauri dev
 ```
@@ -198,6 +210,9 @@ cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
   gets SpacePress's live reads instead; here the tables are closed to clients.
 - **The Keychain asks again after a rebuild.** A development build is unsigned, so macOS treats
   each new binary as another app. Choose Always Allow, or sign in again.
+- **Every function is called with POST**, the two that only read included (`whoAmI` and
+  `listNotes` are `mutation`s). A `query` is called with GET and its input in the address, and
+  the input here carries the session.
 - **A session lasts 30 days** (`SESSION_DAYS` in `server.ts`). Signing out deletes it on the
   backend as well as in the Keychain.
 - **People are keyed by `sub`**, their Spacefast account id, never by email: an email can change.

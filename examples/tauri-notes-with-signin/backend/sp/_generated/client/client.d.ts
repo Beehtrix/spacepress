@@ -363,7 +363,9 @@ export interface NoteFilter {
 }
 export type NoteOrder = Partial<Record<"id" | "owner" | "body" | "title" | "pinned" | "author" | "createdAt" | "updatedAt" | "deletedAt" | "deletedBy", "asc" | "desc">> | string;
 export interface SignInInput {
-	accessToken: string;
+	code: string;
+	verifier: string;
+	redirectUri: string;
 }
 export type SignInOutput = {
 	session: string;
@@ -476,13 +478,9 @@ export declare const SCHEMA: {
 			};
 			readonly whoAmI: {
 				readonly ability: "who-am-i";
-				readonly readonly: true;
-				readonly idempotent: true;
 			};
 			readonly listNotes: {
 				readonly ability: "list-notes";
-				readonly readonly: true;
-				readonly idempotent: true;
 			};
 			readonly createNote: {
 				readonly ability: "create-note";
