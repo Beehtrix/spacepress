@@ -6,9 +6,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 const metadata = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 const help = `Create SpacePress ${metadata.version}\n\nUsage: npm create spacepress@${metadata.version} <directory> [-- --no-install] [-- --dir <app-dir>]\n\nCreates a starter site with pages and sample content, served by WordPress. Installs npm dependencies\nunless --no-install is supplied, then writes AGENTS.md, .mcp.json and skills for coding\nagents (spacepress init). Existing destinations are never overwritten.\n\nOptions:\n  --dir <folder>   App directory inside the project (default: sp)\n  --no-install     Skip npm install\n\nNext: cd <directory> && npm run dev\nRequires Node.js 22+ and npm. No Rust toolchain or Docker required.\n`;
 
-// The files a coding agent reads (AGENTS.md, .mcp.json, the skills) come from `spacepress init`, so a new
-// project gets the same ones a later `spacepress init` writes, generated from its own config. The
-// compiler is the one npm just installed, or SP_BIN when the install was skipped.
+// Generate the agent files from the app's config with its installed compiler, or SP_BIN.
 async function agentFiles(destination, installed) {
   const first = installed ? join(destination, 'node_modules/.bin', process.platform === 'win32' ? 'spacepress.cmd' : 'spacepress')
     : isAbsolute(process.env.SP_BIN ?? '') ? process.env.SP_BIN : null;
@@ -40,6 +38,8 @@ async function main() {
   const [major] = process.versions.node.split('.').map(Number);
   if (major < 22) throw new Error(`SpacePress needs Node.js 22 or newer; this is Node.js ${process.versions.node}. Upgrade Node.js, then run this again. Nothing was created.`);
   const pm = packageManager();
+  const runner = { npm: ['npx'], pnpm: ['pnpm', 'exec'], yarn: ['yarn', 'exec'], bun: ['bunx'] }[pm];
+  const exec = runner.join(' ');
   let noInstall = false;
   let appDir = 'sp';
   const directories = [];
@@ -94,7 +94,7 @@ async function main() {
             .replaceAll('sp/app', `${appDir}/app`)
             .replaceAll('"sp"', JSON.stringify(appDir))
             .replaceAll('`sp/`', `\`${appDir}/\``)
-            .replaceAll('`sp/actions.ts`', `\`${appDir}/actions.ts\``),
+            .replaceAll('`sp/server.ts`', `\`${appDir}/server.ts\``),
         );
       }
       const home = join(destination, appDir, 'app/page.tsx');
@@ -109,8 +109,20 @@ async function main() {
     for (const file of ['spacepress.config.ts', 'README.md']) {
       const path = join(destination, file);
       let text = (await readFile(path, 'utf8')).replaceAll('__SP_APP_NAME__', name);
-      if (file === 'README.md' && pm !== 'npm') text = text.replaceAll('npm run ', `${pm} run `);
+      if (file === 'README.md' && pm !== 'npm') {
+        text = text.replaceAll('npm run wp -- ', 'npm run wp ').replaceAll('npm run ', `${pm} run `)
+          .replaceAll('npx spacepress', `${exec} spacepress`);
+      }
       await writeFile(path, text);
+    }
+    // init preserves an existing server entry, including when it runs later after --no-install.
+    if (pm !== 'npm') {
+      const [command, ...args] = runner;
+      // pnpm and Yarn Classic print status lines to stdout, which MCP reserves for JSON-RPC.
+      if (pm === 'pnpm' || /^yarn\/1\./.test(process.env.npm_config_user_agent ?? '')) args.unshift('--silent');
+      if (pm === 'bun') args.push('--no-install');
+      const spacepress = { command, args: [...args, 'spacepress', 'mcp'] };
+      await writeFile(join(destination, '.mcp.json'), JSON.stringify({ mcpServers: { spacepress } }, null, 2) + '\n', { flag: 'wx' });
     }
     await writeFile(join(destination, 'package.json'), JSON.stringify({
       name, version: '0.0.0', private: true, type: 'module', engines: { node: '>=22' },
@@ -135,7 +147,6 @@ async function main() {
     if (code !== 0) throw new Error(`App created at ${destination}, but ${pm} install failed. Fix the reported download/tool error, then run ${pm} install there. Your app was preserved.`);
   }
   const agents = await agentFiles(destination, !noInstall);
-  const exec = { npm: 'npx', pnpm: 'pnpm exec', yarn: 'yarn', bun: 'bunx' }[pm];
   process.stdout.write(`\nCreated ${name}.\n\n  cd ${JSON.stringify(directories[0])}\n${noInstall ? `  ${pm} install\n` : ''}${agents ? '' : `  ${exec} spacepress init    # AGENTS.md, .mcp.json and skills for coding agents\n`}  ${pm} run dev\n\nOpen the Website URL printed by SpacePress.\nStart by editing ${appDir}/app/page.tsx. See README.md for the other starter files.\n${agents ? `AGENTS.md, .mcp.json and the agent skills describe this project to coding agents; run ${exec} spacepress init after changing the config.\n` : ''}`);
 }
 

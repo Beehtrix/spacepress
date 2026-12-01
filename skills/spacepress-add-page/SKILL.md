@@ -89,8 +89,8 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
 
 ## Escalation
 
-- Anything `www/content/docs/core/pages-and-islands.md` does not describe (client-side interactivity, prerendering): search the
+- Anything [Pages, Layouts & Interactive Islands](https://spacepress.dev/md/docs/core/pages-and-islands.md) does not describe (client-side interactivity, prerendering): search the
   documentation first, and do not invent an API for it.
 
-Reference: `www/content/docs/core/pages-and-islands.md` (the folder rules, metadata, guards, links) and
-`www/content/docs/core/actions-jobs-routes.md` (HTTP routes).
+Reference: [Pages, Layouts & Interactive Islands](https://spacepress.dev/md/docs/core/pages-and-islands.md) (the folder rules, metadata, guards, links) and
+[Queries, Mutations, Jobs, Hooks & HTTP Routes](https://spacepress.dev/md/docs/core/actions-jobs-routes.md) (HTTP routes).

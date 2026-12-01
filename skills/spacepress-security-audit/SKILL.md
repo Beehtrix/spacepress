@@ -74,4 +74,4 @@ Run `spacepress check` and `spacepress doctor` to confirm every updated rule and
 
 ## Escalation
 
-Read `www/content/docs/core/queries-and-access.md` and `www/content/docs/operations/mcp-and-agents.md` via `docs_read`. If ownership rules or public visibility are ambiguous, ask the user before relaxing any permission.
+Read [Queries & Access Control](https://spacepress.dev/md/docs/core/queries-and-access.md) and [MCP & AI Agents](https://spacepress.dev/md/docs/operations/mcp-and-agents.md). With the local SpacePress MCP server, use `docs_search` and pass a result’s path to `docs_read`. If ownership rules or public visibility are ambiguous, ask the user before relaxing any permission.

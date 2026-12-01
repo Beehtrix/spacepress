@@ -80,4 +80,4 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
   `delete`, `action`) unless the owner named that site.
 - Never delete `.sp/dev/` to "reset" without asking: it holds the local database and uploads.
 
-Reference: `www/content/docs/getting-started/installation.md`, `www/content/docs/operations/cli-and-deploy.md`.
+Reference: [Installation & Setup](https://spacepress.dev/md/docs/getting-started/installation.md), [CLI & Deployment](https://spacepress.dev/md/docs/operations/cli-and-deploy.md).

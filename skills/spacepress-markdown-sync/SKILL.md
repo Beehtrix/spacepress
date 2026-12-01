@@ -63,4 +63,4 @@ Run `spacepress check` and `spacepress sync --check` to confirm front matter val
 
 ## Escalation
 
-Read `www/content/docs/integrations/markdown-sync.md` via `docs_read`. Ask the user before discarding conflicting edits made in WordPress Admin.
+Read [Two-Way Markdown & Git Sync](https://spacepress.dev/md/docs/integrations/markdown-sync.md). With the local SpacePress MCP server, use `docs_search` and pass a result’s path to `docs_read`. Ask the user before discarding conflicting edits made in WordPress Admin.

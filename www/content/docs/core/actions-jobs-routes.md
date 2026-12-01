@@ -8,22 +8,18 @@ publishedAt: 2026-11-21T09:06:00.000Z
 ---
 ## Server functions
 
-Export `query(options, handler)` for a function that reads and `mutation(options, handler)` for one that writes. The input is the handler's parameter type: the server validates it before the handler runs. Any `.ts` file under `sp/` outside the reserved folders (`app/`, `components/`, `wp-hooks/`, `content/`, `public/`, `dist/`, `_generated/`, `node_modules/`) can export them; `sp/server.ts` is the usual place.
+Export `query(options, handler)` for a function that reads and `mutation(options, handler)` for one that writes. The handler receives a context first and its typed input second: the server validates it before the handler runs. Any `.ts` file under `sp/` outside the reserved folders (`app/`, `components/`, `wp-hooks/`, `content/`, `public/`, `dist/`, `_generated/`, `node_modules/`) can export them; `sp/server.ts` is the usual place.
 
 ```ts
 // sp/server.ts
 import { mutation, query } from "spacepress";
-import { db, HttpError } from "spacepress/server";
-import { tasks } from "./schema";
 
-export const openTasks = query({ access: "authenticated" }, async ({ limit }: { limit?: number }) => {
-  return await db.query.tasks.findMany({ where: { done: false }, limit: limit ?? 20 });
+export const openTasks = query({ access: "authenticated" }, async ({ db }, { limit }: { limit?: number }) => {
+  return await db.tasks.list({ where: { done: false }, limit: limit ?? 20 });
 });
 
-export const completeTask = mutation({ access: "authenticated", idempotent: true }, async ({ id }: { id: number }) => {
-  const [row] = await db.update(tasks).set({ done: true }).where({ id }).returning();
-  if (!row) throw new HttpError(404, "not_found", "Task not found");
-  return row;
+export const completeTask = mutation({ access: "authenticated", idempotent: true }, async ({ db }, { id }: { id: number }) => {
+  return await db.tasks.update(id, { done: true });
 });
 ```
 
@@ -38,7 +34,7 @@ export const completeTask = mutation({ access: "authenticated", idempotent: true
 
 A query may not write, in its own body or in anything it calls; the build refuses it. A mutation runs in one database transaction: a throw rolls back its writes, its queued jobs and its queued mail.
 
-Every function is also a WordPress Ability, `<app>/<kebab-name>`. Islands and the typed client call it through `api.actions.<name>` and core's run route; see [Typed Clients](/docs/integrations/astro-and-clients#how-calls-reach-wordpress). A page form posts to it directly; see [Forms that post to an action](/docs/core/pages-and-islands#forms-that-post-to-an-action). Its HTTP endpoint on the app API is `POST /wp-json/spacepress/v1/actions/<name>` (a query also accepts `GET`).
+Every function is also a WordPress Ability, `<app>/<kebab-name>`. Islands and the typed client call it through `api.<name>` and core's run route; see [Typed Clients](/docs/integrations/astro-and-clients#how-calls-reach-wordpress). A page form posts to it directly; see [Forms that post to an action](/docs/core/pages-and-islands#forms-that-post-to-an-action). Its HTTP endpoint on the app API is `POST /wp-json/spacepress/v1/actions/<name>` (a query also accepts `GET`).
 
 ## Node built-ins
 
@@ -67,19 +63,17 @@ Export `job(options, handler)` and queue it with `theJob.enqueue(input, { delay,
 
 ```ts
 import { cron, job, mutation } from "spacepress";
-import { db, once } from "spacepress/server";
-import { tasks } from "./schema";
 
-export const summarize = job({ retries: 5 }, async ({ id }: { id: number }) => {
+export const summarize = job({ retries: 5 }, async ({ once }, { id }: { id: number }) => {
   await once(`summary:${id}`, async () => {
     const res = await fetch(`https://api.example.com/summaries/${id}`);
     return res.status;
   });
 });
 
-export const addTask = mutation({ access: "authenticated" }, async ({ title, project }: { title: string; project: number }) => {
-  const [row] = await db.insert(tasks).values({ title, project }).returning();
-  if (row) await summarize.enqueue({ id: row.id }, { delay: 60, key: `summary-${row.id}` });
+export const addTask = mutation({ access: "authenticated" }, async ({ db }, { title, project }: { title: string; project: number }) => {
+  const row = await db.tasks.create({ title, project });
+  await summarize.enqueue({ id: row.id }, { delay: 60, key: `summary-${row.id}` });
   return row;
 });
 
@@ -102,18 +96,17 @@ export const nightly = cron("0 3 * * *", async () => {
 
 ## Custom HTTP routes
 
-Create `sp/app/<path>/route.ts` exporting `GET`, `POST`, `PUT`, `PATCH` or `DELETE` handlers, plus `export const guard` (an access rule) or `export const signature` (a signed webhook):
+Create `sp/app/<path>/route.ts` exporting `GET`, `POST`, `PUT`, `PATCH` or `DELETE` handlers, plus `export const access` (an access rule) or `export const signature` (a signed webhook):
 
 ```ts
 // sp/app/api/schedule/route.ts
-import { db } from "spacepress/server";
-import type { RouteRequest, RouteResponse } from "spacepress/app";
+import type { RouteCtx, RouteRequest, RouteResponse } from "spacepress/server";
 
-export const guard = "anyone";
+export const access = "anyone";
 
-export async function GET(request: RouteRequest): Promise<RouteResponse> {
+export async function GET(request: RouteRequest, { db }: RouteCtx): Promise<RouteResponse> {
   const limit = Number(request.query.get("limit") ?? "10");
-  const rows = await db.query.events.findMany({ where: { status: "published" }, limit });
+  const rows = await db.events.list({ where: { status: "published" }, limit });
   return { status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify(rows) };
 }
 ```

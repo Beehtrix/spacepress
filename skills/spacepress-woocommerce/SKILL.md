@@ -81,4 +81,4 @@ Run `spacepress check` and `spacepress build`, then boot `spacepress dev` and ve
 
 ## Escalation
 
-Read `www/content/docs/integrations/woocommerce.md` via `docs_read`. Never commit live payment gateway secrets into TypeScript files; ask the user to configure live payment credentials in WordPress or environment secrets.
+Read [WooCommerce Native Storefront](https://spacepress.dev/md/docs/integrations/woocommerce.md). With the local SpacePress MCP server, use `docs_search` and pass a result’s path to `docs_read`. Never commit live payment gateway secrets into TypeScript files; ask the user to configure live payment credentials in WordPress or environment secrets.

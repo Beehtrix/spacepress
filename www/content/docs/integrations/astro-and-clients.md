@@ -10,7 +10,7 @@ Every `spacepress build` writes two things a frontend can import from `sp/_gener
 
 | File | What it is | Use it from |
 |---|---|---|
-| `api.js` / `api.d.ts` | Typed references: `api.<kind>.list(query)`, `api.<kind>.get(id, query)`, `api.actions.<name>`, `api.globals.<name>`, `api.files.<bucket>` | `"use client"` islands with `useLive` and `useMutation` from `"spacepress/react"`, and external React apps |
+| `api.js` / `api.d.ts` | Typed references: `api.<kind>.list(query)`, `api.<kind>.get(id, query)`, `api.<name>`, `api.<global>.get()`, `api.<bucket>` | `"use client"` islands with `useLive(api.<kind>.list(...))`, `useMutation(api.<name>)` and `uploadFile(api.<bucket>, file)` from `"spacepress/react"`, and external React apps |
 | `client/` | A dependency-free `fetch` client: `createClient(options)` for kinds, actions, globals, media, revisions, uploads, sign-in and live subscriptions; `react.ts` with `createHooks(React)` | Next.js, Vite, Astro, Node, Bun, Deno, mobile |
 
 ## How calls reach WordPress

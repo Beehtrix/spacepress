@@ -43,7 +43,7 @@ for (const file of packageFiles) {
   renameSync(temporary, target);
 }
 
-const aiStats = generateAiAssets();
+const aiStats = await generateAiAssets();
 const runData = Bun.spawnSync(["node", join(here, "run-data.ts")], { cwd: site });
 if (runData.exitCode !== 0) throw new Error(`run-data.ts failed:\n${runData.stderr.toString()}`);
 writeFileSync(join(out, "play-data.json"), runData.stdout);

@@ -14,7 +14,7 @@ The primitives SpacePress compiles from TypeScript into PHP and SQL:
 </Card>
 
 <Card title="Queries & Access Control" icon="shield-check" href="/docs/core/queries-and-access">
-Visitor-scoped `spacepress/server/db` and trusted `db`, search, and access rules.
+Visitor-scoped and system database handles, search, and access rules.
 </Card>
 
 <Card title="Queries, Mutations, Jobs & Routes" icon="workflow" href="/docs/core/actions-jobs-routes">

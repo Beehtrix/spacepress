@@ -55,10 +55,10 @@ test('a new project includes the starter sources and the README names an existin
     .sort();
   assert.deepEqual(files, [
     '.editorconfig', '.gitignore', '.vscode/settings.json', 'README.md',
-    'content/notes/first-walk.md', 'content/notes/what-to-pack.md', 'package.json', 'sp/actions.ts',
+    'content/notes/first-walk.md', 'content/notes/what-to-pack.md', 'package.json',
     'sp/app/account/page.tsx', 'sp/app/layout.tsx', 'sp/app/not-found.tsx',
     'sp/app/notes/[slug]/page.tsx', 'sp/app/notes/page.tsx', 'sp/app/page.tsx', 'sp/app/site.css',
-    'spacepress.config.ts', 'tsconfig.json',
+    'sp/server.ts', 'spacepress.config.ts', 'tsconfig.json',
   ]);
   // The app's name reaches every file that carries it.
   for (const file of files) assert.doesNotMatch(await readFile(join(app, file), 'utf8'), /__SP_APP_NAME__/, file);
@@ -92,7 +92,7 @@ test('scaffolder supports --dir to place the SpacePress app root in a custom fol
     .map((entry) => relative(join(app, 'cms'), join(entry.parentPath, entry.name)).split(sep).join('/'))
     .sort();
   assert.ok(files.includes('app/page.tsx'));
-  assert.ok(files.includes('actions.ts'));
+  assert.ok(files.includes('server.ts'));
 });
 
 test('the scaffold builds and renders every page on WordPress', { skip: !process.env.SP_BIN && 'Set SP_BIN to the built compiler to run WordPress' }, async (t) => {
@@ -125,6 +125,27 @@ test('names keep their base letters, missing parent folders are created, and the
   assert.match(await readFile(join(app, 'README.md'), 'utf8'), /`pnpm run dev`/);
 });
 
+test('the README and MCP config run the local compiler with the invoking package manager', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'spacepress-scaffold-runner-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const [userAgent, runner, executable, args] of [
+    ['pnpm/11.22.0', 'pnpm exec', 'pnpm', ['--silent', 'exec', 'spacepress', 'mcp']],
+    ['bun/1.4.3', 'bunx', 'bunx', ['--no-install', 'spacepress', 'mcp']],
+    ['yarn/1.22.22', 'yarn exec', 'yarn', ['--silent', 'exec', 'spacepress', 'mcp']],
+    ['yarn/4.9.2', 'yarn exec', 'yarn', ['exec', 'spacepress', 'mcp']],
+  ]) {
+    const app = join(root, userAgent.replace('/', '-'));
+    await exec(process.execPath, [command, app, '--no-install'], {
+      env: { ...process.env, npm_config_user_agent: userAgent },
+    });
+    const config = JSON.parse(await readFile(join(app, '.mcp.json'), 'utf8'));
+    assert.deepEqual(config.mcpServers.spacepress, { command: executable, args });
+    const readme = await readFile(join(app, 'README.md'), 'utf8');
+    assert.ok(readme.includes(`${runner} spacepress sync`));
+    assert.doesNotMatch(readme, /\bnpx\b|\bnpm run\b/);
+  }
+});
+
 test('--dir rewrites every starter mention of sp/', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'spacepress-scaffold-dir-text-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -133,8 +154,8 @@ test('--dir rewrites every starter mention of sp/', async (t) => {
   await exec(process.execPath, [command, app, '--dir', 'apps/cms', '--no-install'], { cwd: root, env });
   for (const file of ['README.md', 'apps/cms/app/page.tsx']) {
     const text = await readFile(join(app, file), 'utf8');
-    assert.doesNotMatch(text, /(^|[^/\w])sp\/(app|actions)/m, file);
-    assert.match(text, /apps\/cms\/(app|actions)/, file);
+    assert.doesNotMatch(text, /(^|[^/\w])sp\/(app|server)/m, file);
+    assert.match(text, /apps\/cms\/(app|server)/, file);
   }
   // The folder is written into TSX, JSON and Markdown, so it takes only plain name characters.
   for (const dir of ['cms{', 'my app', 'a/"b']) {

@@ -3145,23 +3145,20 @@ fn every_skill_has_the_agent_skills_layout_and_names_only_commands_and_pages_tha
                 }
             }
         }
-        // Every documentation page it points to is one `spacepress mcp`'s `docs_read` serves, unless the
-        // skill says it is not.
-        for prefix in ["`docs", "`www/content/docs"] {
-            for (at, _) in every_file.match_indices(prefix) {
-                let path: &str = every_file[at + 1..].split('`').next().unwrap();
-                if path.ends_with(".md") || path.ends_with(".mdx") {
-                    assert!(root().join(path).is_file(), "{name} points to {path}");
-                    let line = every_file[at..].lines().next().unwrap();
-                    if !line.contains("not served by `docs_read`") {
-                        let read = embedded.call("docs_read", serde_json::json!({ "path": path }));
-                        assert_eq!(
-                            read["isError"], false,
-                            "{name} points to {path}, which docs_read does not serve"
-                        );
-                    }
-                }
-            }
+        // The public Markdown twins link to the same pages the installed compiler serves over MCP.
+        assert!(
+            !every_file.contains("www/content/docs/"),
+            "{name} links to the source checkout"
+        );
+        for link in every_file.split("](https://spacepress.dev/md/docs/").skip(1) {
+            let (page, _) = link.split_once(')').expect("closing Markdown link");
+            let path = format!("www/content/docs/{page}");
+            assert!(root().join(&path).is_file(), "{name} points to {path}");
+            let read = embedded.call("docs_read", serde_json::json!({ "path": path }));
+            assert_eq!(
+                read["isError"], false,
+                "{name} points to {path}, which docs_read does not serve"
+            );
         }
         names.push(name);
     }

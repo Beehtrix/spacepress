@@ -26,6 +26,8 @@ All columns are `NOT NULL` by default unless `.optional()` is chained.
 - **Relations & Media:** `ref(kind)` (`.many()`, `.onDelete("cascade" | "restrict" | "setNull")`, `.reverse("name")`), `terms(taxonomy)`, `media({ accept })`, `file(bucket)`
 - **Structured:** `group(fields)`, `repeater(fields)`, `blocks(layouts)`
 
+Use `f.number()` for a finite number, including fractions. Store a calendar date in `f.date()` as `YYYY-MM-DD` and an instant in `f.timestamp()` as a UTC ISO string. In compiled handlers, `Date.now()` gives epoch milliseconds. A `Date` supports `getTime()`, `valueOf()`, `toISOString()` and `toJSON()`. For today in UTC, use `new Date().toISOString().slice(0, 10)`. Calendar getters, setters and locale-formatting methods are outside the compiled subset.
+
 ## Modifiers & safe renames
 
 Chain `.min(n)`, `.max(n)`, `.pattern(/.../)`, `.unique()`, `.default(v)`, `.defaultNow()`, `.$default(fn)`, `.$onUpdate(fn)`, `.validate((v, ctx) => ...)`, `.ui({ label, help, placeholder, width })`, `.showIf({ ... })`, and `.searchable()` (which fields `search` matches; see [Queries & Access Control](/docs/core/queries-and-access#search)).

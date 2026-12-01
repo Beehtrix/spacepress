@@ -99,5 +99,5 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
 - A mutation that takes money, sends mail to real people or deletes data: confirm the access rule
   and the `destructive` flag with the owner before it ships.
 
-Reference: `www/content/docs/core/actions-jobs-routes.md`, `www/content/docs/core/queries-and-access.md`, and
-`www/content/docs/reference/language-support.md`.
+Reference: [Queries, Mutations, Jobs, Hooks & HTTP Routes](https://spacepress.dev/md/docs/core/actions-jobs-routes.md), [Queries & Access Control](https://spacepress.dev/md/docs/core/queries-and-access.md), and
+[Tested Compiler Compatibility](https://spacepress.dev/md/docs/reference/language-support.md).

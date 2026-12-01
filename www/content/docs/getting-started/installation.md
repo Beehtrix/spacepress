@@ -15,10 +15,7 @@ publishedAt: 2026-11-21T09:01:00.000Z
 
 <Steps>
 <Step title="Scaffold the project">
-```bash
-npm create spacepress@0.3.0 my-app
-cd my-app
-```
+Run the [scaffold command for this release](/quick-start), then change into the new directory with `cd my-app`.
 
 Add `-- --dir cms` to put the app's sources in `cms/` instead of `sp/`, or `-- --no-install` to skip `npm install`.
 </Step>
@@ -28,7 +25,7 @@ Add `-- --dir cms` to put the app's sources in `cms/` instead of `sp/`, or `-- -
 npm run dev
 ```
 
-`spacepress dev` compiles the project, starts a local WordPress site on SQLite, activates the compiled plugins, and rebuilds when a file changes.
+`spacepress dev` compiles the project, starts a local WordPress site on SQLite, activates the compiled plugins, and rebuilds when a file changes. On the first run, leave the network available while npm fetches WordPress Studio and Studio sets up WordPress and PHP 8.4.
 </Step>
 
 <Step title="Open the site">
@@ -46,7 +43,7 @@ Open the site URL it prints to see your TSX pages. `/wp-admin/new/` is SpacePres
 <File name="spacepress.config.ts" />
 
 <Folder name="sp">
-<File name="actions.ts" />
+<File name="server.ts" />
 
 <Folder name="app">
 <File name="layout.tsx" />
@@ -85,7 +82,7 @@ Open the site URL it prints to see your TSX pages. `/wp-admin/new/` is SpacePres
 </FileTree>
 
 - `spacepress.config.ts` defines a synced `notes` collection and a `site` global.
-- `sp/actions.ts` exports the `greet` mutation; the home page posts a `<form action={greet}>` to it, which works without JavaScript.
+- `sp/server.ts` exports the `greet` mutation; the home page posts a `<form action={greet}>` to it, which works without JavaScript.
 - `sp/app/notes/[slug]/page.tsx` renders one note. `sp/app/account/page.tsx` is guarded: only signed-in visitors see it.
 - `content/notes/` holds sample Markdown that `spacepress sync` keeps in step with WordPress.
 - `AGENTS.md`, `.mcp.json` and the agent skills come from `spacepress init`; see [MCP & AI Agents](/docs/operations/mcp-and-agents).

@@ -110,7 +110,7 @@ export default defineConfig({
 });
 ```
 
-The compiler, the route scanner (`cms/app/`), `cms/wp-hooks/`, `cms/_generated/`, `cms/dist/`, `spacepress add`, `spacepress init` and `npm create spacepress@0.3.0 my-app -- --dir cms` all follow it. `content/`, `emails/` and `public/` stay at the project root.
+The compiler, the route scanner (`cms/app/`), `cms/wp-hooks/`, `cms/_generated/`, `cms/dist/`, `spacepress add` and `spacepress init` all follow it. To scaffold that layout, append `-- --dir cms` to the [scaffold command](/quick-start). `content/`, `emails/` and `public/` stay at the project root.
 
 ## Per-route types (`./$types`)
 
@@ -143,20 +143,19 @@ The import path says where the code runs:
 
 | Import path | Runs on | What it provides |
 |---|---|---|
-| `"spacepress"` | Build time (schema and config) | `defineConfig`, `definePlugin`, `collection`, `table`, `global`, `taxonomy`, `userProjection`, `wp`, `files`, field builders, `query`, `mutation`, `job`, `cron`, `env`, `store` and the other commerce builders, `adminScreen`, shared types |
-| `"spacepress/server"` | Server (PHP) | `db`, `HttpError`, `once`, `mail`, `connectors` |
-| `"spacepress/server/db"` | Server (PHP) | The app's kinds by export name, visitor-scoped: `import { posts } from "spacepress/server/db"` |
+| `"spacepress"` | Build time (schema and config) | `defineConfig`, `definePlugin`, `collection`, `table`, `global`, `taxonomy`, `extend`, `files`, `f` field builders, `query`, `mutation`, `job`, `cron`, `env`, shared types |
+| `"spacepress/server"` | Server (PHP) | `db` for standalone server components and helpers, `HttpError` |
 | `"spacepress/server/wp"` | Server (PHP) | WordPress core functions, `abilities`, `Handler<"...">`, `WP_Post` / `WP_User` / `WP_Query` |
-| `"spacepress/app"` | Pages and layouts | `Link`, `Content`, `Html`, `Image`, `Live`, `Comments`, `Pagination`, `Search`, `LoginForm`, `useFormState`, `notFound`, `redirect`, and the `PageProps` / `LayoutProps` / `RouteRequest` types |
-| `"spacepress/content"` | Pages and layouts | `nav`, `pager`, `headings`, `apiReference` |
+| `"spacepress/app"` | Pages and layouts | `Link`, `Content`, `Html`, `Image`, `Live`, `Comments`, `Pagination`, `Search`, `LoginForm`, `headings`, `apiReference`, `useFormState`, `notFound`, `redirect`, and the `PageProps` / `LayoutProps` / `RouteRequest` types |
+| `"spacepress/commerce"`, `"spacepress/admin"` | Build time | Commerce builders such as `store` and admin builders such as `adminScreen` |
 | `"react"` | `"use client"` islands | `useState`, `useEffect`, `useRef`, compiled to the WordPress Interactivity API |
 | `"spacepress/react"` | `"use client"` islands and external React apps | `useLive`, `useMutation`, `useMount`, `useEvent`, `sharedState`, `uploadFile` |
-| `"./_generated/api"` | Anywhere | Typed references for `useLive` and `useMutation`: `api.<kind>.list()`, `api.actions.<name>` |
+| `"#sp/api"` | Anywhere | Typed references for `useLive` and `useMutation`: `api.<kind>.list()`, `api.<name>` |
 | `"spacepress/client"` (also `@spacepress/client`) | Browser, Node, Bun, Deno | `createClient`, `bind`, `SpacePressError`, `watch`, `registerRealtimeTransport` |
 
 A `"use client"` file that imports `"spacepress/server"`, `"spacepress/server/*"`, `"spacepress/app"` or `"spacepress/content"`, directly or through another module, fails the build. Outside the compiler, those modules throw when imported.
 
-Pre-split specifiers fail with a message naming the new one: `"spacepress:db"` is now `"spacepress/server/db"`, `"php/wordpress"` is `"spacepress/server/wp"`, and `db`, `HttpError`, `once`, `mail` and `connectors` moved from `"spacepress"` to `"spacepress/server"`.
+Pages and layouts receive a visitor-scoped `db` in their props. Queries and mutations receive `db` in their first handler argument. Use `db.<kind>` for visitor access and `db.system.<kind>` for an explicit trusted operation. Hierarchical kinds expose `nav()` and `pager()` on the same handle.
 
 ## What to commit
 

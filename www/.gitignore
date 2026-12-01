@@ -4,6 +4,7 @@
 /public/
 /sp/data/sources.ts
 /sp/data/doc-sources.ts
+/sp/data/scaffold.ts
 # spacepress dev's local WordPress, and spacepress build's output.
 .sp/*
 !.sp/sync-base.json

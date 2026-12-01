@@ -8,13 +8,13 @@ A **SpacePress** (`spacepress.dev`) application compiled from TypeScript into na
 npm run dev
 ```
 
-Open the website URL printed in your terminal, and visit `/wp-admin/new/` for SpacePress Admin. Edit `sp/app/page.tsx` or `spacepress.config.ts` and save — the page reloads automatically when SpacePress finishes rebuilding.
+The first run needs network access to download WordPress Studio, WordPress, and PHP. Open the website URL printed in your terminal, and visit `/wp-admin/new/` for SpacePress Admin. Edit `sp/app/page.tsx` or `spacepress.config.ts` and save — the page reloads automatically when SpacePress finishes rebuilding.
 
 ## Project Files
 
 - `spacepress.config.ts` — schema definitions (`notes` collection, `site` global) and app config
-- `sp/actions.ts` — server actions compiled to native PHP endpoints
-- `sp/app/` — file-based TSX pages, layouts, and `site.css`
+- `sp/server.ts` — the `greet` mutation called by the home page form
+- `sp/app/` — TSX pages and layouts read through the visitor-scoped `db` in their props. Edit `site.css` to change their styles.
 - `content/notes/` — Markdown notes synchronized with WordPress via `npx spacepress sync`
 - `sp/_generated/` — compiler-emitted `db.d.ts`, `routes.d.ts`, migrations, OpenAPI spec, and typed client
 

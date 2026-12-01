@@ -46,7 +46,7 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
    spacepress push --site https://example.com
    ```
 
-5. On WP Cloud (Pressable / WordPress.com), remember that nginx serves top-level `.js`, `.wasm`, and `.txt` assets from `/srv/htdocs/` directly and reserves `/files/*` for Multisite rewrites. See `www/content/docs/operations/deploy-wp-cloud.md`.
+5. On WP Cloud (Pressable / WordPress.com), remember that nginx serves top-level `.js`, `.wasm`, and `.txt` assets from `/srv/htdocs/` directly and reserves `/files/*` for Multisite rewrites. See [Deploy on Pressable & WordPress.com (WP Cloud)](https://spacepress.dev/md/docs/operations/deploy-wp-cloud.md).
 
 6. If collections use `sync: "content/**/*.md"`, sync content after deploying:
 
@@ -66,4 +66,4 @@ Run `spacepress doctor --site https://example.com --links` to verify live plugin
 
 ## Escalation
 
-Read `www/content/docs/operations/cli-and-deploy.md`, `www/content/docs/operations/deploy-spacefast.md`, `www/content/docs/operations/deploy-wp-cloud.md`, or `www/content/docs/operations/deploy-self-hosted.md` via `docs_read`. Stop and ask the user before running any destructive migration or overwriting production data.
+Read [CLI & Deployment](https://spacepress.dev/md/docs/operations/cli-and-deploy.md), [Deploy on Spacefast](https://spacepress.dev/md/docs/operations/deploy-spacefast.md), [Deploy on Pressable & WordPress.com (WP Cloud)](https://spacepress.dev/md/docs/operations/deploy-wp-cloud.md), or [Deploy on Self-hosted WordPress](https://spacepress.dev/md/docs/operations/deploy-self-hosted.md). With the local SpacePress MCP server, use `docs_search` and pass a result’s path to `docs_read`. Stop and ask the user before running any destructive migration or overwriting production data.

@@ -43,12 +43,11 @@ through `fetch` and the page swaps in place.
 ```ts
 // sp/server.ts
 import { mutation } from "spacepress";
-import { db, HttpError, mail } from "spacepress/server";
-import { messages } from "./schema";
+import { HttpError } from "spacepress/server";
 
-export const contact = mutation({ access: "anyone", rateLimit: "5/min" }, async ({ email, message }: { email: string; message: string }) => {
+export const contact = mutation({ access: "anyone", rateLimit: "5/min" }, async ({ db, mail }, { email, message }: { email: string; message: string }) => {
 	if (!email.includes("@")) throw new HttpError(422, "invalid_input", "Enter an email address", "/email");
-	await db.insert(messages).values({ email, message });
+	await db.messages.create({ email, message });
 	await mail.send({ to: "team@example.com", replyTo: email, subject: "New message", text: message });
 	return { ok: true };
 });
@@ -78,6 +77,7 @@ export default function Contact() {
   action's inputs, or the build fails at that field. Controls the browser never
   sends (`type="button"`, `disabled`, a `formAction` elsewhere) aren't checked. `state.values` and
   `state.error.fields` are typed by the same inputs.
+- **Numeric inputs.** For a mutation input typed `number`, the form decoder trims the submitted text and parses signed decimals and exponents (for example, `-1.5` or `2e3`). An empty control is omitted. Invalid text reaches validation as a field error. An HTML `type="number"` control bound to a `string` input still supplies text.
 - **Field errors.** An `HttpError` with a `pointer` (`"/email"`), or an input
   the action's types refuse, comes back in `state.error.fields`. The field it
   names gets `aria-invalid="true"`.
@@ -132,7 +132,9 @@ the same WordPress comment thread.
 
 ## "use client" interactive islands
 
-Start a component file with `"use client";`. Import standard React hooks (`useState`, `useEffect`, `useRef`) from `"react"`, SpacePress client hooks (`useLive`, `useMutation`, `useMount`, `useEvent`, `sharedState`, `uploadFile`) from `"spacepress/react"`, and typed references (`api`) from `"../_generated/api"`. SpacePress renders the initial HTML in PHP and compiles the interactive logic into a WordPress Interactivity API store. No React ships to the page.
+Put the island in its own `.tsx` file under `sp/components/`, start it with `"use client";`, and export a capitalized function by name. Import that component into the server page. Destructure any props at the top level, call hooks in the component body, and return a single HTML element such as `<div>` so the compiler can attach interactivity directives.
+
+Import standard React hooks (`useState`, `useEffect`, `useRef`) from `"react"`, SpacePress client hooks (`useLive`, `useMutation`, `useMount`, `useEvent`, `sharedState`, `uploadFile`) from `"spacepress/react"`, and typed references (`api`) from `"#sp/api"`. SpacePress renders the initial HTML in PHP and compiles the interactive logic into a WordPress Interactivity API store. No React ships to the page.
 
 <Warning title="Server modules stay on the server">
 A `"use client"` file can't import `"spacepress/server"`, `"spacepress/server/*"`, `"spacepress/app"` or `"spacepress/content"`, directly or through another module. The build refuses it. Read and write data through `api` instead.
@@ -178,7 +180,7 @@ import { api } from "../_generated/api";
 export function TaskList({ project }: { project: number }) {
   const [title, setTitle] = useState("");
   const tasks = useLive(api.tasks.list({ where: { done: false }, limit: 20 }));
-  const add = useMutation(api.actions.addTask);
+  const add = useMutation(api.addTask);
   const problem = add.error?.message;
   return (
     <div>
@@ -203,7 +205,7 @@ export function TaskList({ project }: { project: number }) {
 ```
 
 - **`useLive(api.<kind>.list(query))`** or **`useLive(api.<kind>.get(id))`** returns `{ data, error, loading }`. The server answers the read as the visitor in the first render, so `data` is there before any script runs. The browser then subscribes to the same read and updates `data` when the rows change. The query takes `where`, `orderBy`, `limit`, `offset`, `with` and `columns`, typed by the kind.
-- **`useMutation(api.actions.<name>)`** returns `{ mutate, pending, error, reset }`. `mutate(input)` runs the query or mutation as the app's WordPress Ability, with the visitor's REST nonce, and resolves to its result. `pending` and `error` are reactive state.
+- **`useMutation(api.<name>)`** returns `{ mutate, pending, error, reset }`. `mutate(input)` runs the query or mutation as the app's WordPress Ability, with the visitor's REST nonce, and resolves to its result. `pending` and `error` are reactive state.
 - A string such as `useLive("tasks")` is refused. So is importing these hooks from `"spacepress/client"`.
 
 ### Upload a file from an island

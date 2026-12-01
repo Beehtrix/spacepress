@@ -1,37 +1,37 @@
 ---
 uid: zr_863af58e96e756fc5907
 title: Queries & Access Control
-description: Visitor-scoped spacepress/server/db queries, trusted db queries, filtering operators, and declarative access rules.
+description: Visitor-scoped and system database handles, filtering operators, and declarative access rules.
 order: 2
 status: published
 publishedAt: 2026-11-21T09:05:00.000Z
 ---
 ## Visitor-scoped vs trusted database APIs
 
-Import named kinds from `"spacepress/server/db"` for visitor-scoped operations that automatically enforce access rules, draft visibility, and field masks:
+Pages, layouts and metadata receive a read-only `db` in their props. Queries and mutations receive `db` in their first handler argument. These handles apply the current visitor's access rules, draft visibility, and field masks.
 
 ```ts
-import { posts } from "spacepress/server/db";
+import { query } from "spacepress";
 
-const published = await posts.list({
-  where: { tags: { has: "release" } },
-  orderBy: { publishedAt: "desc" },
-  with: { cover: true },
-  limit: 20,
+export const recentNotes = query({ access: "anyone" }, async ({ db }) => {
+  return await db.notes.list({ orderBy: { publishedAt: "desc" }, limit: 20 });
 });
-
-// Explicit system escalation when needed:
-const all = await posts.system.list({ limit: 100 });
 ```
 
-Inside hooks, jobs, queries and mutations, the Drizzle-style `db` API from `"spacepress/server"` reads and writes without the visitor's access rules:
+Server components and helpers without a context can import `{ db }` from `"spacepress/server"`. On a visitor-scoped handle, `db.system.<kind>` explicitly bypasses visitor access rules. Jobs and access rules already receive a system-scoped handle.
 
-```ts
-import { db } from "spacepress/server";
+## Filtering with `where`
 
-const row = await db.query.posts.findFirst({ where: { slug: "hello" } });
-const [created] = await db.insert(tasks).values({ title: "Ship v1" }).returning();
-```
+A bare scalar tests equality. For example, `where: { published: true, score: { gte: 3, lt: 5 } }` requires all three conditions. Use `AND` and `OR` with arrays of filters and `NOT` with one filter.
+
+| Field or comparison | Operators |
+|---|---|
+| Scalar equality and ordering | `eq`, `ne`, `gt`, `gte`, `lt`, `lte` |
+| Membership in an array of scalar values | `in`, `notIn` |
+| String patterns | `like`, `notLike`, `ilike`, `notIlike`. The latter two ignore case. Use `%` for any sequence, as in `{ title: { ilike: "ship%" } }`. |
+| Null checks | `isNull: true`, `isNotNull: true` |
+| List fields | `has` for one item, `eq: []` for an empty list |
+| JSON fields | `eq` and `ne` compare the whole value. For a post-backed group, repeater or blocks field, filter on a scalar field instead. |
 
 ## Search
 
@@ -40,17 +40,17 @@ const [created] = await db.insert(tasks).values({ title: "Ship v1" }).returning(
 By default the searchable fields are the title, the content and every `text()` or `richText()` field. Mark fields with `.searchable()` to choose them yourself. Once any field of a kind is marked, only the title, the content and the marked fields are searched. `.searchable(false)` removes a field, including the title or content:
 
 ```ts
-import { collection, email, richText, text } from "spacepress";
+import { collection, f } from "spacepress";
 
 export const recipes = collection({
-  title: text(),
-  method: richText().searchable(),
-  chef: email().searchable(),
+  title: f.text(),
+  method: f.richText().searchable(),
+  chef: f.email().searchable(),
   // Not searched: other fields are marked, and this one isn't.
-  supplierCode: text().optional(),
+  supplierCode: f.text().optional(),
   // Never searched, whatever else is marked.
-  internalName: text().optional().searchable(false),
-}, { url: "/recipes/:slug" });
+  internalName: f.text().optional().searchable(false),
+});
 ```
 
 `.searchable()` takes `text()`, `richText()`, `email()`, `url()` and `slug()` fields of a collection or table. It isn't valid on `select()`, numbers or other kinds, nor inside a group, repeater or blocks field, a global or a taxonomy.
@@ -68,30 +68,29 @@ A kind's `access` takes `read`, `create`, `update`, `delete`, `restore` and `pur
 
 ### Queries inside access rules
 
-Access functions on collections, tables, globals, queries, mutations, routes and file buckets may run read-only trusted queries: `db.query.<kind>.findFirst` / `findMany`, `db.globals.<name>.get()`, and reads through `<kind>.system`. Use them to check memberships or grants:
+Access functions on collections, tables, globals, queries, mutations, routes and file buckets receive a read-only system `db`. Read rows with `db.<kind>.list()` or a global with `db.<global>.get()`. Use them to check memberships or grants:
 
 ```ts
-import { integer, ref, select, table, text } from "spacepress";
-import { db } from "spacepress/server";
+import { f, table } from "spacepress";
 
-export const projects = table({ name: text() }, {
+export const projects = table({ name: f.text() }, {
   access: { read: "authenticated", create: "editor", update: "editor", delete: "editor" },
 });
 
 export const members = table({
-  userId: integer(),
-  project: ref(projects).onDelete("cascade"),
-  role: select(["viewer", "editor"]),
+  userId: f.integer(),
+  project: f.ref(projects).onDelete("cascade"),
+  role: f.select(["viewer", "editor"]),
 }, { access: { read: "admin", create: "admin", update: "admin", delete: "admin" } });
 
 export const tasks = table({
-  title: text(),
-  project: ref(projects).onDelete("cascade"),
+  title: f.text(),
+  project: f.ref(projects).onDelete("cascade"),
 }, {
   access: {
-    async read({ user }) {
+    async read({ user, db }) {
       if (!user) return false;
-      const rows = await db.query.members.findMany({ where: { userId: user.id } });
+      const rows = await db.members.list({ where: { userId: user.id } });
       return { project: { in: rows.map((row) => row.project) } };
     },
     create: "authenticated",

@@ -1,3 +1,4 @@
+import { scaffoldCommand } from "../../data/scaffold";
 import { Link } from "spacepress/app";
 import { Cmd, Code, Sandbox } from "../../components/Code";
 import { PageActions } from "../../components/PageActions";
@@ -90,7 +91,7 @@ export function ClapButton({ noteId, initial }: { noteId: number; initial: numbe
 }`;
 
 const AGENT_PROMPT =
-  "Read https://spacepress.dev/start.md and https://spacepress.dev/rules.md, then help me build a SpacePress app (scaffold with `npm create spacepress@0.3.0 my-app`, verify with `npx spacepress check`, and boot local WordPress with `npm run dev`).";
+  "Read https://spacepress.dev/start.md and https://spacepress.dev/rules.md, then help me build a SpacePress app (scaffold with `" + scaffoldCommand + "`, verify with `npx spacepress check`, and boot local WordPress with `npm run dev`).";
 
 export default function QuickStartPage() {
   return (
@@ -132,7 +133,7 @@ export default function QuickStartPage() {
             <p style={{ color: "var(--ink-muted)", fontSize: "14px", marginTop: "18px" }}>
               Or run the scaffolder directly in your terminal:
             </p>
-            <Cmd command="npm create spacepress@0.3.0 my-app" />
+            <Cmd command={scaffoldCommand} />
             <Cmd command="cd my-app && npm run dev" />
             <p style={{ color: "var(--ink-secondary)", marginBottom: 0 }}>
               <code>spacepress dev</code> compiles your TypeScript, boots a local WordPress + SQLite site, activates the generated plugins, and watches for file changes. Open the printed URL in your browser and say <em>Howdy</em> to the modern SpacePress Admin at <code>/wp-admin/new/</code>.

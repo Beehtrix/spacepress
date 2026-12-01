@@ -51,9 +51,7 @@ Re-exporting the package's `blocks` list from a file in `sp/components/` lets Ma
 
 <Step title="Wrap the site in DocsShell">
 ```tsx title="sp/app/layout.tsx"
-import { docs } from "spacepress/server/db";
 import type { LayoutProps } from "spacepress/app";
-import { nav } from "spacepress/content";
 import { DocsShell, searchEntries } from "@spacepress/docs";
 
 export const template = "blank";
@@ -63,9 +61,9 @@ export const metadata = {
   scripts: ["/theme.js"],
 };
 
-export default async function Root({ children }: LayoutProps) {
+export default async function Root({ children, db }: LayoutProps) {
   return (
-    <DocsShell title="Acme Docs" github="acme/docs" search={searchEntries(await nav(docs))}>
+    <DocsShell title="Acme Docs" github="acme/docs" search={searchEntries(await db.docs.nav())}>
       {children}
     </DocsShell>
   );
@@ -77,23 +75,24 @@ export default async function Root({ children }: LayoutProps) {
 
 <Step title="Render each page with DocPage">
 ```tsx title="sp/app/docs/[...path]/page.tsx"
-import { docs } from "spacepress/server/db";
 import type { PageProps } from "./$types";
-import { headings, nav, pager } from "spacepress/content";
+import { headings, notFound } from "spacepress/app";
 import { DocPage } from "@spacepress/docs";
 
-export const metadata = ({ item }: PageProps) => ({
-  title: item.title,
-  description: item.description ?? undefined,
-});
+export const metadata = async ({ params, db }: PageProps) => {
+  const item = await db.docs.get({ path: params.path });
+  return { title: item?.title, description: item?.description ?? undefined };
+};
 
-export default async function Doc({ item, params }: PageProps) {
-  const { prev, next } = await pager(docs, item);
+export default async function Doc({ db, params }: PageProps) {
+  const item = await db.docs.get({ path: params.path });
+  if (!item) notFound();
+  const { prev, next } = await db.docs.pager(item);
   const path = params.path.join("/");
   return (
     <DocPage
       item={{ title: item.title, description: item.description, content: item.content, updatedAt: item.updatedAt }}
-      tree={await nav(docs, item)}
+      tree={await db.docs.nav(item)}
       prev={prev}
       next={next}
       headings={headings(item)}

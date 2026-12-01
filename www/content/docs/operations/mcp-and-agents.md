@@ -19,7 +19,7 @@ Point any coding agent or LLM directly at:
 
 ## Project setup (`spacepress init`)
 
-`npm create spacepress@0.3.0 my-app` runs `spacepress init` automatically. Re-run it after changing `spacepress.config.ts` or `sp/`:
+The [scaffold command for this release](/quick-start) runs `spacepress init` automatically. Re-run it after changing `spacepress.config.ts` or `sp/`:
 
 ```bash
 npx spacepress init
@@ -29,14 +29,14 @@ npx spacepress init --check   # fails CI if AGENTS.md or skills are stale
 `spacepress init` maintains three things without overwriting your custom notes:
 
 1. **Generated `AGENTS.md`:** Writes your app's kinds, fields, access rules, queries, mutations, jobs, routes, endpoints, the command table and the compiler's rules between the `spacepress:begin` and `spacepress:end` marker comments. Text outside the markers is yours and is never touched.
-1. **Project `.mcp.json`:** Registers the local `spacepress` stdio MCP server (`npx --no-install spacepress mcp`).
+1. **Project `.mcp.json`:** Registers the local `spacepress` stdio MCP server using the project’s package runner.
 1. **The 10 built-in Agent Skills:** Installs every skill in the table below into both `.agents/skills/` (Codex and the shared convention) and `.claude/skills/` (Claude Code). If you delete one of those two folders, a rerun leaves it deleted.
 
 ## Editor setup
 
 - **Claude Code:** Reads `.mcp.json` and `.claude/skills/` automatically. If your repository has its own `CLAUDE.md`, add `@AGENTS.md` to it so Claude Code loads both.
-- **Cursor:** Reads `AGENTS.md` and `.agents/skills/`. To add the MCP server, register `npx --no-install spacepress mcp` as a stdio server in Cursor's MCP settings (`.cursor/mcp.json`).
-- **Codex / VS Code / Copilot:** Automatically pick up `AGENTS.md` and `.agents/skills/`; point your MCP client at `npx --no-install spacepress mcp`.
+- **Cursor:** Reads `AGENTS.md` and `.agents/skills/`. To add the MCP server, copy the command and arguments from `.mcp.json` into a stdio server in Cursor's MCP settings (`.cursor/mcp.json`).
+- **Codex / VS Code / Copilot:** Automatically pick up `AGENTS.md` and `.agents/skills/`; use the stdio command and arguments from `.mcp.json`.
 
 ## Built-in Agent Skills
 
@@ -49,7 +49,7 @@ npx spacepress init --check   # fails CI if AGENTS.md or skills are stale
 | `spacepress-fix-diagnostic` | Reading `spacepress check --json` diagnostics and fixing TS-to-PHP compiler errors or lint warnings                        |
 | `spacepress-woocommerce`    | Scaffolding and configuring `store()`, `product()`, shipping zones, orders, and optimistic cart hooks                      |
 | `spacepress-markdown-sync`  | Configuring `sync: "content/**/*.md"`, UIDs, `spacepress sync`, conflict resolution, and GitHub sync                       |
-| `spacepress-security-audit` | Auditing `.access()` rules, field-level leaks, `spacepress/server/db` vs `db`, route guards, and Abilities flags                  |
+| `spacepress-security-audit` | Auditing `.access()` rules, field-level leaks, visitor-scoped and system database reads, route guards, and Abilities flags                  |
 | `spacepress-deploy`         | Safe preflight (`check`, `push --dry-run`), explicit production consent, WP Cloud static-asset notes, and `doctor --links` |
 | `spacepress-connect-mcp`    | Connecting an agent to a running site's authenticated WordPress MCP endpoint                                               |
 

@@ -95,4 +95,4 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
 - Never pass `--drop` or `--allow-destructive` to a site that is not a local dev site without
   the owner's explicit decision: it deletes rows.
 
-Reference: `www/content/docs/core/schema-and-storage.md` and `www/content/docs/core/queries-and-access.md`.
+Reference: [Schema & Storage](https://spacepress.dev/md/docs/core/schema-and-storage.md) and [Queries & Access Control](https://spacepress.dev/md/docs/core/queries-and-access.md).

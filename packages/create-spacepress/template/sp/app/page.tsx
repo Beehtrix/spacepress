@@ -1,12 +1,12 @@
 import { Link, useFormState, type PageProps } from "spacepress/app";
-import { greet } from "../actions";
+import { greet } from "../server";
 
 export default async function Home({ db }: PageProps) {
   const [latest] = await db.notes.list({
     orderBy: { publishedAt: "desc" },
     limit: 1,
   });
-  // The action returns to this page with a result or a validation error.
+  // The form returns to this page with a result or a validation error.
   const state = useFormState(greet);
   return (
     <>

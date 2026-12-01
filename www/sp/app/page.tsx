@@ -1,3 +1,4 @@
+import { scaffoldCommand } from "../data/scaffold";
 import { Link } from "spacepress/app";
 import { Sandbox, Tree } from "../components/Code";
 
@@ -173,7 +174,7 @@ export const issues = table({
 export default defineConfig({ name: "tracker" });`;
 
 const AGENT_PROMPT =
-  "Read https://spacepress.dev/start.md and https://spacepress.dev/rules.md, then help me build a SpacePress app (scaffold with `npm create spacepress@0.3.0 my-app`, verify with `npx spacepress check`, and boot local WordPress with `npm run dev`).";
+  "Read https://spacepress.dev/start.md and https://spacepress.dev/rules.md, then help me build a SpacePress app (scaffold with `" + scaffoldCommand + "`, verify with `npx spacepress check`, and boot local WordPress with `npm run dev`).";
 
 function WpCloudLogo() {
   return (
@@ -240,9 +241,9 @@ export default function HomePage() {
               <div className="sp-cli-pill" data-tab-panel="cli" hidden>
                 <span>
                   <span className="sp-prompt">$ </span>
-                  <code>npm create spacepress@0.3.0 my-app</code>
+                  <code>{scaffoldCommand}</code>
                 </span>
-                <button type="button" className="sp-copy-inline" data-copy="npm create spacepress@0.3.0 my-app">
+                <button type="button" className="sp-copy-inline" data-copy={scaffoldCommand}>
                   Copy
                 </button>
               </div>
