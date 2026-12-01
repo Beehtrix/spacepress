@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { ownedState, publishPlugins, pluginPrints, sourceDigest, watchSources, lock, siteAddress, listenAddress, addressPhp, withAddressLine, settingsOffset, forward, wordpressVersion, detachedReport, migrationHistory, DEV_PLUGIN } from './studio.mjs';
 import { liveUpdates } from './live.mjs';
@@ -33,6 +33,91 @@ test('the CLI runs through a symlink with and without Node path preservation', a
     assert.throws(() => execFileSync(process.execPath, [...flags, link, 'start', join(root, 'missing')], { encoding: 'utf8' }),
       (error) => error.status === 1 && /spacepress dev:.*ENOENT/.test(error.stderr));
   }
+});
+
+test('status and stop succeed for an unregistered project without invoking Studio', async (t) => {
+  const project = await realpath(await mkdtemp(join(tmpdir(), 'sp-dev-unregistered-')));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  const runner = fileURLToPath(new URL('./studio.mjs', import.meta.url));
+  const run = (mode) => execFileSync(process.execPath, [runner, mode, project], {
+    encoding: 'utf8', env: { ...process.env, PATH: project },
+  });
+  assert.match(run('status'), /No dev site is running.*Start it with spacepress dev/);
+  assert.match(run('stop'), /No dev site is running/);
+  await ownedState(project, true);
+  assert.match(run('status'), /No dev site is running.*last start failed.*Retry with spacepress dev/);
+  assert.match(run('stop'), /No dev site is running/);
+});
+
+test('lifecycle commands use the site list for missing registrations and leave WP-CLI output alone', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'sp-dev-registration-')));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  const studio = join(root, 'wp-studio', 'dist', 'cli');
+  const project = join(root, 'app');
+  await Promise.all([mkdir(project), mkdir(bin), mkdir(studio, { recursive: true })]);
+  const { marker, owner } = await ownedState(project, true);
+  await writeFile(marker, JSON.stringify({ ...owner, created: true }));
+  await writeFile(join(studio, '../../package.json'), '{"name":"wp-studio","version":"2.2.0"}');
+  const updateBox = '\n╭───────────────────────────────────╮\n│ Run npm update -g wp-studio       │\n╰───────────────────────────────────╯\n';
+  await writeFile(join(studio, 'main.mjs'), `
+    const mode = process.argv[2];
+    if (mode !== 'list') process.stderr.write(${JSON.stringify(updateBox)});
+    if (mode === 'list') {
+      console.log(JSON.stringify(process.env.SP_TEST_REGISTERED ? [{ path: process.argv.at(-1) }] : []));
+    } else if (mode === 'wp') {
+      console.log('wp output');
+      process.exitCode = 7;
+    } else if (process.env.SP_TEST_ONLINE) {
+      console.log('{"isOnline":true}');
+    } else {
+      console.error('Die Website ist in Studio nicht vorhanden.');
+      process.exitCode = 1;
+    }
+  `);
+  const runner = fileURLToPath(new URL('./studio.mjs', import.meta.url));
+  const run = (args, env = {}) => spawnSync(process.execPath, [runner, args[0], project, ...args.slice(1)], {
+    env: { ...process.env, PATH: bin + delimiter + process.env.PATH, LANG: 'de_DE.UTF-8', ...env },
+    encoding: 'utf8', timeout: 10000,
+  });
+  const missing = run(['status']);
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stdout, /No dev site is running/);
+  assert.deepEqual(JSON.parse(run(['status', '--json']).stdout), { state: 'none', start: 'spacepress dev' });
+  const stopped = run(['stop']);
+  assert.equal(stopped.status, 0, stopped.stderr);
+  assert.match(stopped.stdout, /No dev site is running/);
+  const failure = run(['stop'], { SP_TEST_REGISTERED: '1' });
+  assert.equal(failure.status, 1, failure.stderr);
+  assert.match(failure.stderr, /Die Website ist in Studio nicht vorhanden/);
+  assert.doesNotMatch(failure.stderr, /npm update/);
+  const online = run(['status'], { SP_TEST_ONLINE: '1' });
+  assert.equal(online.status, 0, online.stderr);
+  assert.equal(JSON.parse(online.stdout).isOnline, true);
+  assert.equal(online.stderr, '');
+  const wp = run(['wp', 'plugin', 'list']);
+  assert.equal(wp.status, 7, wp.stderr);
+  assert.equal(wp.stdout, 'wp output\n');
+  assert.equal(wp.stderr, updateBox);
+});
+
+test('the update box is hidden even when it arrives split across chunks', async () => {
+  const { studioStderr } = await import('./studio.mjs');
+  const { PassThrough } = await import('node:stream');
+  const run = async (chunks) => {
+    const stream = new PassThrough();
+    let out = '';
+    studioStderr(stream, (text) => { out += text; });
+    for (const chunk of chunks) { stream.write(chunk); await new Promise((done) => setImmediate(done)); }
+    stream.end();
+    await new Promise((done) => stream.on('end', done));
+    return out;
+  };
+  const box = '╭──────╮\n│ Run npm update -g wp-studio │\n╰──────╯\n';
+  assert.equal(await run(['\n╭', box.slice(1), 'real error\n']), 'real error\n');
+  assert.equal(await run(['\x1b[33m', '\n╭──', box.slice(3), 'real\n']), 'real\n');
+  assert.equal(await run(['╭─ not a box', ' at all\n', 'more\n']), '╭─ not a box at all\nmore\n');
+  assert.equal(await run(['Error: boom\n']), 'Error: boom\n');
 });
 
 test('a failed export startup reports the PHP download and exits with stdin still open', async (t) => {

@@ -1551,6 +1551,34 @@ fn mcp_commands_is_the_command_table_and_dev_status_reports_a_project_with_no_si
         no_site
     );
     assert!(!project.path().join(".sp").exists());
+    // Text status and stop on an untouched project work even without Node or npx on PATH.
+    for mode in ["status", "stop"] {
+        let out = first()
+            .args(["dev", mode])
+            .arg(project.path())
+            .env("PATH", project.path())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", text(&out.stderr));
+        assert!(text(&out.stdout).contains("No dev site is running for this project."));
+    }
+    assert!(!project.path().join(".sp").exists());
+    // A previous start failed before Studio registered the site.
+    let dev = project.path().join(".sp/dev");
+    std::fs::create_dir_all(&dev).unwrap();
+    std::fs::write(dev.join("owner.json"), r#"{"version":1,"created":false}"#).unwrap();
+    let expected = serde_json::json!({ "state": "none", "start": "spacepress dev", "failed": true });
+    assert_eq!(mcp.ok("dev_status", serde_json::json!({})), expected);
+    let status = first()
+        .args(["dev", "status", "--json"])
+        .arg(project.path())
+        .output()
+        .unwrap();
+    assert!(status.status.success(), "{}", text(&status.stderr));
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&status.stdout).unwrap(),
+        expected
+    );
     mcp.finish();
 }
 
@@ -3782,8 +3810,17 @@ fn dev_status_reports_the_failed_build_of_the_process_that_is_watching() {
     assert_eq!(watching["log"], "/work/dev.log");
 
     // A process that has ended: its log and its error are not this site's any more.
-    let mut ended = Command::new("true").spawn().unwrap();
+    let mut ended = if cfg!(windows) {
+        Command::new("cmd.exe").args(["/C", "exit", "0"]).spawn().unwrap()
+    } else {
+        Command::new("true").spawn().unwrap()
+    };
     ended.wait().unwrap();
+    std::fs::write(
+        dev.join("session.json"),
+        serde_json::json!({ "pid": ended.id() }).to_string(),
+    )
+    .unwrap();
     std::fs::write(dev.join("state.json"), state(ended.id()).to_string()).unwrap();
     let stopped = status();
     assert_eq!(stopped["pid"], serde_json::Value::Null);

@@ -10,6 +10,7 @@ import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'no
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const STUDIO_VERSION = '2.2.0';
+const NO_SITE = 'No dev site is running for this project.';
 // The supported floor (src/platform.rs WORDPRESS). Studio's version picker only offers current releases,
 // so the floor resolves to the stable update WordPress offers from it; setup.php also runs Platform::problems().
 const WORDPRESS_VERSION = '7.1';
@@ -59,14 +60,46 @@ async function studioBinary() {
   throw new Error(`Cannot find wp-studio@${STUDIO_VERSION}. Run spacepress dev with Node.js 22+ and npm installed.`);
 }
 
-function execute(file, args, { capture = false, log = false, timeout = 180000, env = process.env, input = 'ignore', label = args[0] } = {}) {
+// Studio 2.2.0 writes an update box before lifecycle output. Updating a global npm
+// package cannot update the pinned version.
+export function studioStderr(stream, write) {
+  let pending = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk) => {
+    if (pending === null) return write(chunk);
+    pending += chunk;
+    // Chunks need not end on a line or an escape sequence: until the first line is complete, keep
+    // holding output that could still be the start of the box's top border.
+    const plain = pending.replace(/\x1b\[[\d;]*m/g, '').replace(/\x1b(?:\[[\d;]*)?$/, '').trimStart();
+    const newline = plain.indexOf('\n');
+    const firstLine = (newline === -1 ? plain : plain.slice(0, newline)).trimEnd();
+    const banner = newline === -1 ? /^(?:╭─*╮?)?$/.test(firstLine) : /^╭─+╮?$/.test(firstLine);
+    if (banner && pending.length < 8192) {
+      const end = /╰─+╯(?:\x1b\[[\d;]*m)*\r?\n/.exec(pending);
+      if (!end) return;
+      if (pending.slice(0, end.index).includes('npm update -g wp-studio')) {
+        pending = pending.slice(end.index + end[0].length);
+      }
+    }
+    write(pending);
+    pending = null;
+  });
+  stream.on('end', () => { if (pending) write(pending); });
+}
+
+function execute(file, args, { capture = false, log = false, timeout = 180000, env = process.env, input = 'ignore', label = args[0], filterUpdate = false } = {}) {
   return new Promise((resolveResult, reject) => {
     const output = capture || log ? 'pipe' : 'inherit';
-    const child = spawn(file, args, { stdio: [input, output, output], env });
+    const child = spawn(file, args, { stdio: [input, output, filterUpdate ? 'pipe' : output], env });
     let stdout = '', stderr = '', timedOut = false;
     const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, timeout);
     child.stdout?.on('data', (chunk) => { stdout += chunk; });
-    child.stderr?.on('data', (chunk) => { stderr += chunk; });
+    if (filterUpdate) {
+      studioStderr(child.stderr, (chunk) => {
+        if (output === 'inherit') process.stderr.write(chunk);
+        else stderr += chunk;
+      });
+    } else child.stderr?.on('data', (chunk) => { stderr += chunk; });
     child.once('error', (error) => { clearTimeout(timer); reject(error); });
     child.once('close', (code, signal) => {
       clearTimeout(timer);
@@ -90,6 +123,7 @@ function executeStudio(studio, site, args, options) {
     : [];
   return execute(process.execPath, [...preload, studio, ...args, '--path', site], {
     ...options, label: studio, env: studioEnvironment(options?.env),
+    filterUpdate: ['create', 'start', 'stop', 'status'].includes(args[0]),
   });
 }
 
@@ -114,11 +148,17 @@ export async function ownedState(project, create) {
     if (await exists(owner.site)) await plainDirectory(owner.site);
     return { state, marker, owner };
   }
-  if (!create) throw new Error('No local development site. Run spacepress dev first.');
+  if (!create) return null;
   await mkdir(state, { mode: 0o700 });
   const owner = { version: 1, project, site: join(state, 'wordpress'), generated: [], created: false };
   await atomicJson(marker, owner);
   return { state, marker, owner };
+}
+
+function processAlive(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error('Development lock is incomplete; inspect .sp/dev/session.json before removing it.');
+  try { process.kill(pid, 0); return true; }
+  catch (error) { if (error.code !== 'ESRCH') throw error; return false; }
 }
 
 export async function lock(state) {
@@ -132,11 +172,7 @@ export async function lock(state) {
   try {
     if (await exists(path)) {
       const session = await json(path).catch(() => null);
-      if (!Number.isSafeInteger(session?.pid) || session.pid <= 0) throw new Error('Development lock is incomplete; inspect .sp/dev/session.json before removing it.');
-      let active = true;
-      try { process.kill(session.pid, 0); }
-      catch (error) { if (error.code !== 'ESRCH') throw error; active = false; }
-      if (active) throw new Error('Another spacepress dev command owns this project. Use spacepress dev stop first.');
+      if (processAlive(session?.pid)) throw new Error('Another spacepress dev command owns this project. Use spacepress dev stop first.');
       await rm(path);
     }
     const file = await open(path, 'wx', 0o600);
@@ -710,14 +746,48 @@ async function main() {
   if (mode === 'start') siteAddress(flags, Number(requestedPort));
   const project = await realpath(directory);
   const managed = await ownedState(project, mode === 'start');
-  const studio = await studioBinary();
+  const noStatus = (failed = false) => {
+    if (first === '--json') console.log(JSON.stringify({ state: 'none', start: 'spacepress dev', ...(failed ? { failed } : {}) }));
+    else console.log(`${NO_SITE} ${failed ? 'The last start failed. Retry with' : 'Start it with'} spacepress dev.`);
+  };
+  if (!managed) {
+    if (mode === 'status') return noStatus();
+    if (mode === 'stop') return console.log(NO_SITE);
+    throw new Error('No local development site. Run spacepress dev first.');
+  }
+  if (mode === 'status' && !managed.owner.created) {
+    const session = await json(join(managed.state, 'session.json')).catch(() => null);
+    if (Number.isSafeInteger(session?.pid) && session.pid > 0 && processAlive(session.pid)) {
+      if (first === '--json') return noStatus();
+      return console.log('The dev site is starting.');
+    }
+    return noStatus(true);
+  }
   // The environment this command was given. Vite's NODE_ENV (scripts/dev/frontend.mjs) is this
   // process's alone and reaches neither Studio nor the compiler.
   const studioEnv = { ...process.env };
-  const runStudio = (args, options) => executeStudio(studio, managed.owner.site, args, { env: studioEnv, ...options });
+  let studio;
+  const binary = () => studio ??= studioBinary();
+  const runStudio = async (args, options) => executeStudio(await binary(), managed.owner.site, args, { env: studioEnv, ...options });
+  const runRegistered = async (args) => {
+    try { await runStudio(args, { log: true }); return true; }
+    catch (error) {
+      // The ownership receipt can outlive a site removed through Studio. Its JSON list
+      // distinguishes this from other command failures regardless of Studio's locale.
+      const sites = await runStudio(['list', '--format', 'json'], { capture: true }).then(JSON.parse).catch(() => null);
+      if (!Array.isArray(sites) || sites.some((site) => typeof site?.path !== 'string')) throw error;
+      const comparablePath = async (path) => {
+        const absolute = await realpath(path).catch(() => resolve(path));
+        return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+      };
+      const registered = await Promise.all(sites.map((site) => comparablePath(site.path)));
+      if (registered.includes(await comparablePath(managed.owner.site))) throw error;
+      return false;
+    }
+  };
   if (mode === 'wp') {
     // `spacepress wp` and the site commands: WP-CLI's own stdio and exit status, untouched.
-    const child = spawn(process.execPath, [studio, 'wp', ...process.argv.slice(4), '--path', managed.owner.site], {
+    const child = spawn(process.execPath, [await binary(), 'wp', ...process.argv.slice(4), '--path', managed.owner.site], {
       stdio: 'inherit', env: studioEnvironment(studioEnv),
     });
     const [code, signal] = await once(child, 'exit');
@@ -725,19 +795,13 @@ async function main() {
     return;
   }
   if (mode === 'status') {
-    await runStudio(['status', '--format', 'json']);
+    if (!await runRegistered(['status', '--format', 'json'])) noStatus();
     return;
   }
   if (mode === 'stop') {
-    if (await exists(join(managed.state, 'session.json'))) {
-      const session = await json(join(managed.state, 'session.json'));
-      try { process.kill(session.pid, 0); }
-      catch (error) {
-        if (error.code !== 'ESRCH') throw error;
-        const release = await lock(managed.state);
-        try { await runStudio(['stop']); } finally { await release(); }
-        return;
-      }
+    const sessionPath = join(managed.state, 'session.json');
+    const session = await exists(sessionPath) ? await json(sessionPath) : null;
+    if (session && processAlive(session.pid)) {
       await writeFile(join(managed.state, 'stop'), 'stop\n');
       await new Promise((resolveStopped, reject) => {
         const stateWatcher = watch(managed.state, () => {
@@ -751,7 +815,11 @@ async function main() {
       console.log('WordPress stopped; local data was preserved.');
     } else {
       const release = await lock(managed.state);
-      try { await runStudio(['stop']); } finally { await release(); }
+      try {
+        managed.owner = (await ownedState(project, false)).owner;
+        if (managed.owner.created && await runRegistered(['stop'])) return;
+      } finally { await release(); }
+      console.log(NO_SITE);
     }
     return;
   }
@@ -901,7 +969,8 @@ async function main() {
       if (noWatch || !error.diagnostics?.length) throw error;
       startupError = error;
     }
-    if (!managed.owner.created) {
+    const newSite = !managed.owner.created;
+    if (newSite) {
       await availablePort(Number(requestedPort));
       if (await exists(managed.owner.site) && (await readdir(managed.owner.site)).length) {
         throw new Error('A previous Studio creation was interrupted. Inspect .sp/dev/wordpress; SpacePress will not adopt or delete it automatically.');
@@ -957,6 +1026,11 @@ async function main() {
     }
     if (startupError) await report(startupError);
     const summary = [`\nWebsite:   ${url}/\nWordPress: ${url}/wp-admin/\nPlugins:   ${url}/wp-admin/plugins.php`];
+    if (port !== Number(requestedPort)) {
+      summary.push(newSite
+        ? `Studio could not assign port ${requestedPort}. Using port ${port}.`
+        : `This site keeps its saved port ${port}.`);
+    }
     if (await exists(join(project, 'public/index.html'))) summary.push(`App:       ${url}/index.html`);
     if (managed.owner.generated.includes('spacepress-admin')) summary.push(`SpacePress Admin: ${url}/wp-admin/new/`);
     summary.push('Initial login: admin / spacepress-test-admin (local development only; unchanged if you edited it)\n');
