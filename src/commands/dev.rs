@@ -59,6 +59,72 @@ pub(super) fn wp_command(project: &Path) -> Result<Command, String> {
     command(project, "wp")
 }
 
+/// Credentials go out as Basic auth: to a dev site, plain http only on this machine.
+pub(crate) fn secure(url: &str) -> Result<(), String> {
+    let parsed = url::Url::parse(url).map_err(|e| format!("dev site URL {url}: {e}"))?;
+    let local = matches!(parsed.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    if parsed.scheme() == "https" || parsed.scheme() == "http" && local {
+        return Ok(());
+    }
+    Err(format!(
+        "{url} is plain http on another host, so signing in would send an administrator password unencrypted. Serve the dev site over https, or sign in with spacepress login."
+    ))
+}
+
+/// `user:application-password` of the dev site's first administrator, for the commands that speak
+/// HTTP to it (`sync`). Minted with WP-CLI on first use and kept in `.sp/dev/credential.json`, next to
+/// the site, for this URL; `fresh` mints a new one (the kept one was refused).
+pub(crate) fn credential(project: &Path, url: &str, fresh: bool) -> Result<String, String> {
+    secure(url)?;
+    let path = project.join(".sp/dev/credential.json");
+    if !fresh
+        && let Some(kept) = std::fs::read(&path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+            .filter(|kept| kept["url"] == url)
+            .and_then(|kept| {
+                kept["credential"]
+                    .as_str()
+                    .filter(|c| c.contains(':'))
+                    .map(String::from)
+            })
+    {
+        return Ok(kept);
+    }
+    const MARK: &str = "spacepress-credential:";
+    let php = format!(
+        "$u = get_users(['role' => 'administrator', 'orderby' => 'ID', 'number' => 1])[0] ?? null; \
+         if (!$u) {{ fwrite(STDERR, 'no administrator'); exit(1); }} \
+         $p = WP_Application_Passwords::create_new_application_password($u->ID, ['name' => 'spacepress cli']); \
+         if (is_wp_error($p)) {{ fwrite(STDERR, $p->get_error_message()); exit(1); }} \
+         echo PHP_EOL . '{MARK}' . $u->user_login . ':' . $p[0] . PHP_EOL;"
+    );
+    let output = wp_command(project)?
+        .args(["eval", &php])
+        .output()
+        .map_err(|e| format!("couldn't run WP-CLI on the dev site: {e}"))?;
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let credential = stdout
+        .lines()
+        .find_map(|line| line.trim().strip_prefix(MARK))
+        .filter(|_| output.status.success())
+        .ok_or_else(|| {
+            format!(
+                "couldn't create an application password on the dev site: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )
+        })?
+        .to_string();
+    let text = serde_json::json!({ "url": url, "credential": credential }).to_string() + "\n";
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().ok_or("no .sp/dev")?).map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut tmp, text.as_bytes()).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    std::fs::set_permissions(tmp.path(), std::os::unix::fs::PermissionsExt::from_mode(0o600))
+        .map_err(|e| e.to_string())?;
+    tmp.persist(&path).map_err(|e| e.to_string())?;
+    Ok(credential)
+}
+
 /// `spacepress dev` has created this project's site: its marker (scripts/dev/studio.mjs) says Studio
 /// finished creating it.
 pub(crate) fn created(project: &Path) -> bool {
@@ -277,6 +343,15 @@ pub(super) fn run(args: &crate::cli::Args) -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::agent_drives;
+
+    #[test]
+    fn dev_credentials_never_go_to_another_host_over_plain_http() {
+        let project = std::env::temp_dir().join("spacepress-dev-credential-guard");
+        for url in ["http://192.168.1.5:8881", "http://example.test"] {
+            let error = super::credential(&project, url, false).unwrap_err();
+            assert!(error.contains("plain http on another host"), "{url}: {error}");
+        }
+    }
 
     #[test]
     fn only_an_agent_without_a_terminal_and_outside_ci_puts_dev_in_the_background() {

@@ -3408,3 +3408,59 @@ fn core_call(site: &Site, method: &str, path: &str, body: serde_json::Value) -> 
     let json = json.find('{').map_or("", |i| &json[i..]);
     (status, serde_json::from_str(json).unwrap_or(serde_json::Value::Null))
 }
+
+#[test]
+fn adopt_records_only_agreed_bases_so_a_first_edit_syncs_instead_of_conflicting() {
+    let (project, site) = setup();
+    std::fs::write(project.join("content/notes/a.md"), "---\ntitle: A\nslug: a\n---\n").unwrap();
+    std::fs::write(project.join("content/notes/b.md"), "---\ntitle: B\nslug: b\n---\n").unwrap();
+    assert_eq!(sync(&project, &site, &[]).status.code(), Some(0));
+    // What `spacepress dev` leaves: records seeded from the files on the site, and no base for them.
+    std::fs::remove_file(project.join(".sp/sync-base.json")).unwrap();
+    let b = read(&project, "content/notes/b.md").replace("title: B", "title: B here");
+    std::fs::write(project.join("content/notes/b.md"), &b).unwrap();
+    let head = git(&project, &["rev-parse", "HEAD"]);
+
+    let out = sync(&project, &site, &["--adopt"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let bases: serde_json::Value = serde_json::from_str(&read(&project, ".sp/sync-base.json")).unwrap();
+    let uid = |file: &str| {
+        read(&project, file)
+            .lines()
+            .find_map(|l| l.strip_prefix("uid: ").map(String::from))
+            .unwrap()
+    };
+    let notes = bases["sites"].as_object().unwrap().values().next().unwrap()["notes"].clone();
+    assert!(
+        notes.get(uid("content/notes/a.md")).is_some(),
+        "the agreed record is adopted: {notes}"
+    );
+    assert!(
+        notes.get(uid("content/notes/b.md")).is_none(),
+        "a record the sides disagree on is not: {notes}"
+    );
+    assert_eq!(read(&project, "content/notes/b.md"), b, "--adopt changes no file");
+    assert!(
+        site.rows("notes").iter().any(|r| r["title"] == "B"),
+        "--adopt changes nothing on the site"
+    );
+    assert_eq!(git(&project, &["rev-parse", "HEAD"]), head, "--adopt commits nothing");
+    assert_eq!(sync(&project, &site, &["--adopt", "--check"]).status.code(), Some(3));
+
+    // The first edit to an adopted record syncs like any other.
+    let a = read(&project, "content/notes/a.md").replace("title: A", "title: A edited");
+    std::fs::write(project.join("content/notes/a.md"), a).unwrap();
+    let out = sync(&project, &site, &["--only", "notes"]);
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    let report = data(&out);
+    assert!(
+        report["conflicts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| !c.to_string().contains(&uid("content/notes/a.md"))),
+        "{report}"
+    );
+    assert!(site.rows("notes").iter().any(|r| r["title"] == "A edited"));
+    let _ = std::fs::remove_dir_all(&project);
+}

@@ -30,7 +30,7 @@ GitHub for the header badge.
 ```bash
 cd www
 ../target/debug/spacepress dev --port 8960 --detach
-SP_APP_PASSWORD="admin:<app-password>" ../target/debug/spacepress sync --no-commit
+../target/debug/spacepress sync --no-commit
 SP_APP_PASSWORD="admin:<app-password>" npm run seed
 ```
 
