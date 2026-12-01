@@ -1,9 +1,10 @@
-# Space Notes, with Sign in with Spacefast
+# Space Notes: a macOS app on a Spacefast Space
 
-The notes app of [`../tauri-notes`](../tauri-notes), with two changes: its backend is a
-[Spacefast](https://spacefast.com) Space, and people sign in with their Spacefast account instead
-of a WordPress one. Read that example first for the window, the menu bar and the Liquid Glass
-look; this one is about the sign-in.
+A native macOS notes app whose backend is a SpacePress app running as a
+[Spacefast](https://spacefast.com) Space. People sign in with their Spacefast account, in their
+own browser. The window, the menu bar, the Keychain and the network live in a small
+[Tauri](https://tauri.app) shell; the screens are a React page; the notes live in the Space's
+database, behind the functions in one TypeScript file.
 
 It runs at <https://space-notes.space.fast>: the Space's home page offers the app as a download.
 
@@ -20,7 +21,13 @@ desktop/                  the macOS app
     build.rs              reads the settings into the build
     src/sign_in.rs        the OAuth flow, in the person's browser
     src/space.rs          the session in the Keychain, and requests that carry it
+    src/menu.rs           the menu bar
 ```
+
+The two folders are siblings on purpose: `spacepress dev` watches its whole project folder, so a
+desktop app inside it would restart the site on every save.
+
+Requires macOS, Node.js 22+, Rust and Xcode's command line tools.
 
 ## Settings
 
@@ -124,6 +131,40 @@ secret, so it is a public client and proves itself with PKCE.
 Every function in `server.ts` starts by finding the session, and reads or changes only that
 person's notes.
 
+## How the app fits together
+
+**The app talks to the backend through the generated client.** `spacepress build` writes a
+dependency-free, typed `fetch` client to `backend/sp/_generated/client/`.
+[`client.ts`](desktop/src/client.ts) imports it by path and hands it one thing: the shell's
+`fetch`. The screens call `api.listNotes()`, `api.saveNote()` and the rest with the backend's own
+types.
+
+**The page makes no network request of its own.** The client builds each request;
+[`space.rs`](desktop/src-tauri/src/space.rs) adds the session and sends it, only to the Space. So
+there is no CORS to set up, and the Content Security Policy allows no connection but the bridge
+to the shell.
+
+**It looks like a Mac app because of two stylesheets.** [`native.css`](desktop/src/native.css)
+carries AppKit's metrics, the system colors and the person's accent color as `--sf-*` tokens and
+`sf-` classes. [`glass.css`](desktop/src/glass.css) adds Liquid Glass where Apple's guidelines
+put it, on the layer of navigation and controls and never on the content: the sidebar is a
+floating glass panel, the toolbar's controls are glass capsules over the note, deleting asks in a
+glass alert, and the note itself sits on the plain content background. The sidebar's glass is the
+real thing: `tauri.conf.json` asks for the `liquidGlassRegular` window material (the older one
+before macOS 26), and the page leaves only the sidebar see-through.
+
+**The rest of the Mac is in the shell.** [`shell.ts`](desktop/src/shell.ts) marks `<html>` so the
+stylesheets know where they are, dims the selection when the window is in the background, and
+makes empty toolbar space drag the window. [`menu.rs`](desktop/src-tauri/src/menu.rs) builds the
+menu bar, with **New Note** (⌘N), **Find** (⌘F) and **Hide Sidebar** (⌃⌘S): the sidebar
+collapses, as a Mac sidebar does. The Dock icon counts the pinned notes.
+
+**A note is Markdown, styled where it stands.** [`Editor.tsx`](desktop/src/Editor.tsx) draws
+`# Hello` as a heading with its `#` still there, dimmed. What is typed is what is stored.
+
+`npm run dev` serves the screens in a browser at <http://localhost:1421>, signed out, with
+native.css's neutral look; `?desktop=macos` previews the macOS one.
+
 ## Ship a download
 
 The Space's home page offers the app as a download, served by the Space itself.
@@ -140,8 +181,9 @@ so the page tells people the one Terminal line macOS needs the first time.
 
 ## Work on the backend
 
-Run it locally and build the app against it. The sign-in is still the real one, so the redirect
-URL stays the published Space's:
+Build the compiler first (`cargo build --release` at the repository root). Then run the backend
+locally and build the app against it. The sign-in is still the real one, so the redirect URL
+stays the published Space's:
 
 ```sh
 ../../target/release/spacepress dev backend --port 8897
@@ -152,8 +194,10 @@ cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
 ## Good to know
 
 - **The list is asked for, not pushed.** The backend's functions are plain calls, so the app asks
-  again every few seconds and when its window comes forward. The first example reads a table
-  directly and gets SpacePress's live reads instead.
+  again every few seconds and when its window comes forward. A client that reads a table directly
+  gets SpacePress's live reads instead; here the tables are closed to clients.
+- **The Keychain asks again after a rebuild.** A development build is unsigned, so macOS treats
+  each new binary as another app. Choose Always Allow, or sign in again.
 - **A session lasts 30 days** (`SESSION_DAYS` in `server.ts`). Signing out deletes it on the
   backend as well as in the Keychain.
 - **People are keyed by `sub`**, their Spacefast account id, never by email: an email can change.
