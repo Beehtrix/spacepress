@@ -6,7 +6,7 @@
 // other editor.
 //
 // CodeMirror parses the Markdown and does the editing (undo, selection, input methods); this
-// file gives each kind of text its look and keeps the note saved.
+// file gives each kind of text its look, and hands what is typed to saving.ts.
 import { useEffect, useRef } from "react";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -16,6 +16,7 @@ import { Decoration, EditorView, ViewPlugin, keymap, placeholder } from "@codemi
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
 import type { Note } from "./client";
+import type { Saving } from "./saving";
 
 /** How each kind of Markdown is drawn within a line. Sizes of whole lines are set below. */
 const look = HighlightStyle.define([
@@ -89,38 +90,29 @@ const theme = EditorView.theme({
   ".cm-placeholder": { color: "var(--sf-text-3)" },
 });
 
-/** Marks a change that came from the site, so it isn't saved straight back. */
-const fromSite = Annotation.define<boolean>();
+/** Marks a change that came from the backend, so it isn't saved straight back. */
+const fromBackend = Annotation.define<boolean>();
 
 /**
- * One note. It is saved a moment after the typing stops, and the backend names the note from
- * its first line.
+ * One note. What is typed is handed to `saving` a moment after the typing stops, and at once when
+ * the note or the app is left. `saving` outlasts this editor: it holds whatever a save could not
+ * deliver, and the note opens on that text the next time.
  */
-export function Editor({ note, onSave }: { note: Note; onSave: (id: Note["id"], body: string) => Promise<unknown> }) {
+export function Editor({ note, saving }: { note: Note; saving: Saving }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  // What the backend is known to hold; the editor's own text is what is typed.
-  const stored = useRef(note.body);
   const timer = useRef<number | undefined>(undefined);
-  const save = useRef(onSave);
-  save.current = onSave;
 
   useEffect(() => {
     const flush = () => {
       window.clearTimeout(timer.current);
-      const body = editor.state.doc.toString();
-      if (body === stored.current) return;
-      void save.current(note.id, body).then(
-        () => {
-          if (editor.state.doc.toString() === body) stored.current = body;
-        },
-        () => {},
-      );
+      saving.want(editor.state.doc.toString());
     };
     const editor = new EditorView({
       parent: host.current!,
       state: EditorState.create({
-        doc: note.body,
+        // The latest text: the backend's, or what was typed here and isn't saved yet.
+        doc: saving.wanted,
         extensions: [
           history(),
           keymap.of([...defaultKeymap, ...historyKeymap]),
@@ -133,7 +125,7 @@ export function Editor({ note, onSave }: { note: Note; onSave: (id: Note["id"], 
           placeholder("Write something"),
           EditorView.contentAttributes.of({ "aria-label": "Note", spellcheck: "true" }),
           EditorView.updateListener.of((update) => {
-            if (!update.docChanged || update.transactions.some((change) => change.annotation(fromSite))) return;
+            if (!update.docChanged || update.transactions.some((change) => change.annotation(fromBackend))) return;
             window.clearTimeout(timer.current);
             timer.current = window.setTimeout(flush, 600);
           }),
@@ -141,7 +133,9 @@ export function Editor({ note, onSave }: { note: Note; onSave: (id: Note["id"], 
       }),
     });
     view.current = editor;
-    if (note.body === "") editor.focus();
+    if (saving.wanted === "") editor.focus();
+    // Text a save could not deliver the last time this note was open: try again.
+    saving.retry();
 
     // Leaving the note, or the app: save what is pending.
     window.addEventListener("blur", flush);
@@ -153,16 +147,17 @@ export function Editor({ note, onSave }: { note: Note; onSave: (id: Note["id"], 
     };
   }, []);
 
-  // The list brought a change made somewhere else: take it, unless there are keystrokes here
-  // that haven't been saved yet.
+  // The list brought the note's text as the backend holds it. It is a change made somewhere else
+  // when nothing here is unsaved: then the editor takes it, unless there are keystrokes that
+  // haven't been handed over yet.
   useEffect(() => {
     const editor = view.current;
     if (!editor) return;
     const typed = editor.state.doc.toString();
-    if (typed === stored.current && typed !== note.body) {
-      editor.dispatch({ changes: { from: 0, to: typed.length, insert: note.body }, annotations: fromSite.of(true) });
+    const untouched = typed === saving.held;
+    if (saving.took(note.body) && untouched && typed !== note.body) {
+      editor.dispatch({ changes: { from: 0, to: typed.length, insert: note.body }, annotations: fromBackend.of(true) });
     }
-    if (editor.state.doc.toString() === note.body) stored.current = note.body;
   }, [note.body]);
 
   return <div className="editor" ref={host} />;

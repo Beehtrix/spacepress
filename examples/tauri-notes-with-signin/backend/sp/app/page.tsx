@@ -25,7 +25,7 @@ export default function Home() {
             SpacePress source code
           </a>
         </p>
-        <p className="fine">Version {VERSION} · Apple silicon · macOS 11 or later</p>
+        <p className="fine">Version {VERSION} · Apple silicon · macOS 13.3 or later</p>
       </header>
 
       <section aria-labelledby="first-open">

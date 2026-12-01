@@ -14,9 +14,11 @@ backend/                  the SpacePress project (the Space runs it)
   sp/server.ts            the functions the app calls: signIn, listNotes, saveNote, ...
   sp/app/callback/        the OAuth redirect page, served at /callback
   sp/app/page.tsx         the Space's home page: what the app is, and the download
+released-api/             three of the backend's files, as the released SpacePress spells them
 desktop/                  the macOS app
   .env.example            the settings a build needs (below)
   src/                    the screens (React), built on native.css
+    saving.ts             a note's text on its way to the backend, in order
   src-tauri/
     build.rs              reads the settings into the build
     src/sign_in.rs        the OAuth flow, in the person's browser
@@ -27,7 +29,9 @@ desktop/                  the macOS app
 The two folders are siblings on purpose: `spacepress dev` watches its whole project folder, so a
 desktop app inside it would restart the site on every save.
 
-Requires macOS, Node.js 22+, Rust and Xcode's command line tools.
+Building it requires macOS, Node.js 22+, Rust and Xcode's command line tools. The app runs on
+macOS 13.3 and later: its stylesheets use cascade layers and `color-mix()`, which the system web
+view has from there on.
 
 ## Settings
 
@@ -59,8 +63,23 @@ OpenID Connect issuer in `sign_in.rs`, and the token and userinfo endpoints in `
 
 ### 1. The Space
 
-Publish `backend/` as a Space (`sf publish` from `backend/`, or your agent's Spacefast connector).
-Its address is `SPACE_NOTES_URL`.
+`backend/` is written for this repository's `main`. Spacefast compiles a Space with the released
+SpacePress (0.3.1 today), which spells three of its files differently: `sp/schema.ts`,
+`sp/server.ts` and the callback route. Published as it is, `backend/` does not compile there.
+Until that release catches up, [`released-api/`](released-api) holds those three files for the
+released API. Publish a copy of the backend with them laid over it, from a folder outside this
+repository:
+
+```sh
+rsync -a --exclude _generated --exclude dist --exclude .sp backend/ ~/space-notes-space/
+rsync -a released-api/sp/ ~/space-notes-space/sp/
+cd ~/space-notes-space
+npx spacepress@0.3.1 check .
+sf publish
+```
+
+The Space's address is `SPACE_NOTES_URL`. The two versions do the same thing, and a change to one
+of the three files in `backend/` belongs in `released-api/` as well.
 
 Once the OAuth app below exists, give the Space its client ID:
 
@@ -174,22 +193,28 @@ collapses, as a Mac sidebar does. The Dock icon counts the pinned notes.
 **A note is Markdown, styled where it stands.** [`Editor.tsx`](desktop/src/Editor.tsx) draws
 `# Hello` as a heading with its `#` still there, dimmed. What is typed is what is stored.
 
+**No text is lost on its way.** [`saving.ts`](desktop/src/saving.ts) sends one save at a time, the
+newest text last, and keeps what a save could not deliver: offline, the text stays in the note
+and is tried again every few seconds. `npm test` in `desktop/` runs its tests.
+
 `npm run dev` serves the screens in a browser at <http://localhost:1421>, signed out, with
 native.css's neutral look; `?desktop=macos` previews the macOS one.
 
 ## Ship a download
 
-The Space's home page offers the app as a download, served by the Space itself.
+The Space's home page offers the app as a download, served by the Space itself: a file in the
+published folder's `public/downloads/`.
 
 ```sh
 cd desktop && npm run tauri build
+mkdir -p ~/space-notes-space/public/downloads
 ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/Space Notes.app" \
-  ../backend/public/downloads/Space-Notes-0.1.0-macos-arm64.zip
+  ~/space-notes-space/public/downloads/Space-Notes-0.1.0-macos-arm64.zip
 ```
 
-Then publish `backend/` again. The file name carries the version: keep it in step with `VERSION`
-in [`page.tsx`](backend/sp/app/page.tsx). The zip is ignored by git, and the build is not signed,
-so the page tells people the one Terminal line macOS needs the first time.
+Then publish that folder again. The file name carries the version: keep it in step with `VERSION`
+in [`page.tsx`](backend/sp/app/page.tsx). The build is not signed, so the page tells people the
+one Terminal line macOS needs the first time.
 
 ## Work on the backend
 
@@ -216,10 +241,6 @@ cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
 - **A session lasts 30 days** (`SESSION_DAYS` in `server.ts`). Signing out deletes it on the
   backend as well as in the Keychain.
 - **People are keyed by `sub`**, their Spacefast account id, never by email: an email can change.
-- **Spacefast compiles a Space with its released SpacePress.** This repository's `main` is ahead
-  of it (the `f.*` field namespace and context-first handlers), so until that release reaches
-  Spacefast, publish `sp/schema.ts`, `sp/server.ts` and the callback route written for the
-  released API.
 - **The backend is still named `tauri-notes`** (`spacepress.config.ts`), from before the app was
   called Space Notes. The name is in the address of every function (`ABILITIES` in `space.rs`),
   so the two change together or not at all.

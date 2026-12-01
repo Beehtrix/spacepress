@@ -25,10 +25,26 @@ fn main() {
                  (copy desktop/.env.example); the README lists the settings."
             );
         }
+        // The sign-in code and the session travel to the Space's address, so it is HTTPS. Plain
+        // HTTP is for a `spacepress dev` on this computer only.
+        if name == "SPACE_NOTES_URL" && !(value.starts_with("https://") || is_local(value)) {
+            panic!("{name} must be an https:// address, or http:// on localhost for local development: {value}");
+        }
         println!("cargo:rustc-env={name}={value}");
     }
 
     tauri_build::build();
+}
+
+/// `http://localhost`, `http://127.0.0.1` or `http://[::1]`, with or without a port and a path.
+fn is_local(url: &str) -> bool {
+    let Some(rest) = url.strip_prefix("http://") else { return false };
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = match authority.strip_prefix('[') {
+        Some(bracketed) => bracketed.split(']').next().unwrap_or_default(),
+        None => authority.split(':').next().unwrap_or_default(),
+    };
+    !authority.contains('@') && matches!(host, "localhost" | "127.0.0.1" | "::1")
 }
 
 /// `NAME=value` from an env file: one setting a line, `#` for comments, quotes optional.

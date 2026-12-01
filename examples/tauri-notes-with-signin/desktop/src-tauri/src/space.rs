@@ -71,6 +71,10 @@ impl Space {
     pub fn load() -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("space-notes/", env!("CARGO_PKG_VERSION")))
+            // The session rides in the body of each call. A redirect that keeps the body would
+            // carry it wherever the answer points, so none is followed: the Space's functions
+            // and Spacefast's sign-in answer where they are asked.
+            .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(30))
             .build()

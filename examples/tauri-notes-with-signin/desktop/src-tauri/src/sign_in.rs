@@ -142,7 +142,14 @@ pub async fn sign_in(app: AppHandle, space: State<'_, Space>) -> Result<Account,
             return Err("Nobody signed in within ten minutes. Try again.".into());
         };
         let Ok((mut stream, _)) = accepted else { continue };
-        match read_reply(&mut stream).await {
+        // A caller that sends half a request is waited on for a few seconds. Starting over must
+        // not wait with it: the sign-in after this one needs the port.
+        let reply = tokio::select! {
+            biased;
+            _ = &mut called_off => return Err("superseded".into()),
+            reply = read_reply(&mut stream) => reply,
+        };
+        match reply {
             Some(reply) if reply.state == state => break (stream, reply),
             _ => answer_browser(&mut stream, "404 Not Found", "text/plain", "Not found.").await,
         }

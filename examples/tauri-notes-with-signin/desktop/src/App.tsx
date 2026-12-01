@@ -3,6 +3,7 @@ import icon from "../app-icon.svg";
 import { connect, SpacePressError, type Note } from "./client";
 import { ConfirmDelete } from "./ConfirmDelete";
 import { Editor } from "./Editor";
+import { saving, type Saving } from "./saving";
 import * as shell from "./shell";
 import type { Account } from "./shell";
 
@@ -101,7 +102,7 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
   const [rows, setRows] = useState<Note[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [saving, setSaving] = useState(0);
+  const [sending, setSending] = useState(0);
   const searchField = useRef<HTMLInputElement>(null);
   // The note Delete was pressed on, while the alert asks whether to go ahead.
   const [deleting, setDeleting] = useState<Note | null>(null);
@@ -117,15 +118,27 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
   useEffect(() => void shell.setSidebarShown(sidebar), [sidebar]);
   const term = search.trim();
 
+  // False once this screen is gone: signed out, or signed in again as someone else.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+
   // Every call to the backend goes through here. A 401 means the session ended there; anything
-  // else is shown in the toolbar.
+  // else is shown in the toolbar. An answer that arrives after this screen is gone is about a
+  // session that is over already: it must not end the one that followed.
   const run = useCallback(async <T,>(call: () => Promise<T>): Promise<T | undefined> => {
     try {
       const value = await call();
-      setProblem(null);
+      if (here.current) setProblem(null);
       return value;
     } catch (error) {
+      if (!here.current) return undefined;
       if (error instanceof SpacePressError && error.status === 401) {
+        here.current = false;
         void shell.signOut().then(() => onSignedOut("Your session ended. Sign in again."));
       } else {
         setProblem(error instanceof Error ? error.message : String(error));
@@ -136,19 +149,34 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
 
   // The list: the person's notes, as the backend finds them. Its functions are plain calls, so
   // the app asks again every few seconds and when the window comes back to the front, and a note
-  // written on another Mac shows up without a reload. `changes` counts what this window did
-  // since: an answer that was asked for before a change is out of date, and is dropped.
+  // written on another Mac shows up without a reload.
+  //
+  // `changes` counts what this window did since: a change here, or another search. An answer
+  // that was asked for before one is out of date, and is dropped. Asking again does not count:
+  // on a slow connection each answer would otherwise be dropped for the question after it.
+  // So one question at a time for a search, and the next waits for the answer.
   const changes = useRef(0);
+  const asking = useRef<{ term: string } | null>(null);
   const refresh = useCallback(async () => {
-    const mine = ++changes.current;
+    if (asking.current?.term === term) return;
+    const question = { term };
+    asking.current = question;
+    const mine = changes.current;
     const found = await run(() => api.listNotes(term ? { search: term } : {}));
+    if (asking.current === question) asking.current = null;
     if (!found || mine !== changes.current) return;
     setRows(found);
     setLoaded(true);
   }, [api, run, term]);
   useEffect(() => {
+    // Another search: answers to the one before are out of date.
+    changes.current++;
     void refresh();
-    const again = () => void refresh();
+    const again = () => {
+      void refresh();
+      // Text a save could not deliver, while offline say, is tried again along with the list.
+      for (const note of savings.current.values()) note.retry();
+    };
     const timer = window.setInterval(again, 5000);
     window.addEventListener("focus", again);
     return () => {
@@ -172,11 +200,24 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
   }
 
   async function save(id: Note["id"], body: string) {
-    setSaving((count) => count + 1);
+    setSending((count) => count + 1);
     const note = await run(() => api.saveNote({ id, body }));
-    setSaving((count) => count - 1);
+    setSending((count) => count - 1);
     if (!note) throw new Error("Not saved");
     show(note);
+  }
+  // Each note that was opened has its text's way to the backend (saving.ts), kept here so that it
+  // outlasts the editor: text that could not be saved is still there when the note is opened again.
+  const savings = useRef(new Map<Note["id"], Saving>());
+  const latestSave = useRef(save);
+  latestSave.current = save;
+  function savingOf(note: Note): Saving {
+    let found = savings.current.get(note.id);
+    if (!found) {
+      found = saving(note.body, (body) => latestSave.current(note.id, body));
+      savings.current.set(note.id, found);
+    }
+    return found;
   }
 
   // Pinning and deleting show at once and are taken back if the backend refuses them.
@@ -187,6 +228,9 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
     else void refresh();
   }
   async function remove(note: Note) {
+    // Nothing more of it is saved.
+    savings.current.get(note.id)?.drop();
+    savings.current.delete(note.id);
     changes.current++;
     setRows((shown) => shown.filter((row) => row.id !== note.id));
     if (!(await run(() => api.deleteNote({ id: note.id })))) void refresh();
@@ -291,7 +335,7 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
           <h1 className="sf-toolbar-title">{current ? current.title || "New Note" : "Notes"}</h1>
           <span className="sf-spacer" />
           <span className={`sf-caption status${problem ? " is-problem" : ""}`} role="status" title={problem ?? undefined}>
-            {problem ?? (saving > 0 ? "Saving…" : "")}
+            {problem ?? (sending > 0 ? "Saving…" : "")}
           </span>
           {current && (
             <div className="capsule">
@@ -330,7 +374,7 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
         </header>
         <div className="sf-content">
           {current ? (
-            <Editor key={current.id} note={current} onSave={save} />
+            <Editor key={current.id} note={current} saving={savingOf(current)} />
           ) : (
             <div className="sf-empty">
               <strong>{term ? "No Results" : "No Notes"}</strong>
