@@ -5,7 +5,7 @@ resolver = "3"
 
 [package]
 name = "spacepress"
-version = "0.3.0"
+version = "0.3.2"
 edition = "2024"
 # The compiler sources are MIT. The package also contains the GPL-2.0-or-later
 # PHP runtime embedded by build.rs; LICENSE at the root maps every path.

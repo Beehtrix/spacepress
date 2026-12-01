@@ -8,10 +8,13 @@
 // --dry-run (the default) runs `npm pack --dry-run --json` in each package, which runs its
 // prepack script. With a directory, it reads the tarballs `npm pack` already wrote there.
 import { execFile } from 'node:child_process';
-import { readFile, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { rmSync } from 'node:fs';
+import { mkdtemp, readFile, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { platformPackages } from '../../packages/cli/lib/release.mjs';
 
 const exec = promisify(execFile);
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -20,7 +23,7 @@ const repo = fileURLToPath(new URL('../../', import.meta.url));
 export const PACKAGES = {
   spacepress: {
     directory: 'packages/cli', license: 'MIT',
-    required: ['package.json', 'README.md', 'LICENSE', 'bin/spacepress.mjs', 'bin/install.mjs', 'lib/release.mjs', 'lib/commands.json', 'types/index.d.ts'],
+    required: ['package.json', 'README.md', 'LICENSE', 'bin/spacepress.mjs', 'lib/release.mjs', 'lib/commands.json', 'types/index.d.ts'],
   },
   'create-spacepress': {
     directory: 'packages/create-spacepress', license: 'MIT',
@@ -34,6 +37,11 @@ export const PACKAGES = {
     directory: 'packages/blocks', license: 'MIT AND GPL-2.0-or-later',
     required: ['package.json', 'README.md', 'LICENSE', 'LICENSE-GPL', 'CHANGELOG.md', 'bin/spacepress-blocks.mjs', 'dist/index.js', 'dist/index.d.ts', 'vendor/wp.cjs', 'vendor/NOTICE.md', 'vendor/wp.cjs.LEGAL.txt', 'vendor/licenses/@wordpress/blocks/'],
   },
+  // Packed by platform-packages.mjs from the release archives, so they exist only as tarballs.
+  ...Object.fromEntries(Object.values(platformPackages).map(({ name }) => [name, {
+    directory: 'packages/cli', license: 'MIT AND GPL-2.0-or-later', platform: true,
+    required: ['package.json', 'README.md', 'LICENSE', 'LICENSING.md', 'SOURCE.json', 'spacepress', 'licenses/'],
+  }])),
 };
 
 /** Paths no published package may contain. */
@@ -70,7 +78,9 @@ export async function check(name, pack, read) {
     if (!files.some((file) => path.endsWith('/') ? file.startsWith(path) : file === path)) problems.push(`missing ${path}`);
   }
   for (const file of files) {
-    for (const [pattern, what] of FORBIDDEN) if (pattern.test(file)) problems.push(`${file} is ${what}`);
+    // Third-party notices keep their upstream paths, which may sit under tests/ (html5gum's do).
+    const notice = /^licenses\/(.*\/)?(LICEN[CS]E|COPYING|NOTICE)[^/]*$/i.test(file);
+    for (const [pattern, what] of FORBIDDEN) if (pattern.test(file) && !(notice && what === 'tests or fixtures')) problems.push(`${file} is ${what}`);
   }
   const manifest = JSON.parse(await read('package.json'));
   if (manifest.license !== spec.license) problems.push(`license is ${manifest.license}, expected ${spec.license}`);
@@ -78,7 +88,7 @@ export async function check(name, pack, read) {
   if (!manifest.homepage) problems.push('no homepage');
   if (name.startsWith('@') && manifest.publishConfig?.access !== 'public') problems.push('a scoped package needs publishConfig.access "public"');
   for (const file of files) {
-    if (!/\.(m?[jt]sx?|c?js|json|md|txt|astro|d\.ts)$|(^|\/)(LICENSE[^/]*|gitignore|\.editorconfig)$/.test(file)) continue;
+    if (!/\.(m?[jt]sx?|c?js|json|md|txt|astro|d\.ts)$|(^|\/)(LICEN[CS]E[^/]*|COPYING[^/]*|NOTICE[^/]*|gitignore|\.editorconfig)$/.test(file)) continue;
     const text = await read(file);
     for (const [pattern, what] of SECRETS) if (pattern.test(text)) problems.push(`${file} contains ${what}`);
   }
@@ -92,22 +102,30 @@ async function dryRun(name) {
   return { pack, read: (path) => readFile(join(directory, path), 'utf8') };
 }
 
-async function tarball(directory, name) {
+export async function tarball(directory, name) {
   const prefix = name.replace(/^@/, '').replace('/', '-');
   const files = (await readdir(directory)).filter((file) => new RegExp(`^${prefix}-\\d+\\.\\d+\\.\\d+.*\\.tgz$`).test(file));
   if (files.length !== 1) throw new Error(`Expected one ${prefix}-<version>.tgz in ${directory}, found ${files.length}.`);
-  const archive = join(directory, files[0]);
-  const { stdout } = await exec('tar', ['-tzf', archive], { maxBuffer: 64 * 1024 * 1024 });
-  const paths = stdout.split('\n').filter((line) => line && !line.endsWith('/')).map((line) => line.replace(/^package\//, ''));
-  const read = async (path) => (await exec('tar', ['-xOzf', archive, `package/${path}`], { maxBuffer: 256 * 1024 * 1024 })).stdout;
+  // Unpack once: reading each file with its own `tar -xO` re-inflates the whole compiler every time.
+  const unpacked = await mkdtemp(join(tmpdir(), 'spacepress-pack-check-'));
+  process.once('exit', () => rmSync(unpacked, { recursive: true, force: true }));
+  await exec('tar', ['-xzf', join(directory, files[0]), '-C', unpacked]);
+  const root = join(unpacked, 'package');
+  const paths = [];
+  for (const entry of await readdir(root, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) paths.push(relative(root, join(entry.parentPath, entry.name)).split(sep).join('/'));
+  }
+  const read = (path) => readFile(join(root, path), 'utf8');
   const manifest = JSON.parse(await read('package.json'));
   return { pack: { name: manifest.name, files: paths.map((path) => ({ path })) }, read };
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
-  const [source = '--dry-run'] = process.argv.slice(2);
+  const [source = '--dry-run', scope] = process.argv.slice(2);
+  // --platform-packages checks the compiler packages too, once platform-packages.mjs has packed them.
+  const names = Object.keys(PACKAGES).filter((name) => !PACKAGES[name].platform || (source !== '--dry-run' && scope === '--platform-packages'));
   let failed = false;
-  for (const name of Object.keys(PACKAGES)) {
+  for (const name of names) {
     const { pack, read } = source === '--dry-run' ? await dryRun(name) : await tarball(resolve(source), name);
     const problems = await check(name, pack, read);
     process.stdout.write(`${problems.length ? 'FAIL' : 'ok'}: ${name} (${pack.files.length} files)\n`);

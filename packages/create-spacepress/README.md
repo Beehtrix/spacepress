@@ -9,7 +9,7 @@ Scaffold a ready-to-run **SpacePress** (`spacepress.dev`) project with TypeScrip
 ## Usage
 
 ```bash
-npm create spacepress@0.3.0 my-app
+npm create spacepress@0.3.2 my-app
 cd my-app
 npm run dev
 ```
@@ -17,7 +17,7 @@ npm run dev
 Pass `-- --no-install` to create the directory without running `npm install`:
 
 ```bash
-npm create spacepress@0.3.0 my-app -- --no-install
+npm create spacepress@0.3.2 my-app -- --no-install
 ```
 
 Existing destination directories are never overwritten.

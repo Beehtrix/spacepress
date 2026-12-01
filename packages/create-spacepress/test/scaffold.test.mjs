@@ -111,3 +111,33 @@ test('the scaffold builds and renders every page on WordPress', { skip: !process
   });
   t.diagnostic(stdout.trim());
 });
+
+test('names keep their base letters, missing parent folders are created, and the invoking package manager is named', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'spacepress-scaffold-names-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { SP_BIN: _, ...env } = process.env;
+  const app = join(root, 'nested/deeper/Ząb Ółty');
+  const created = (await exec(process.execPath, [command, app, '--no-install'], { cwd: root, env: { ...env, npm_config_user_agent: 'pnpm/11.22.0 npm/? node/v22.23.5 darwin arm64' } })).stdout;
+  assert.match(created, /Created zab-olty/);
+  assert.match(created, /  pnpm install\n  pnpm exec spacepress init /);
+  assert.match(created, /  pnpm run dev\n/);
+  assert.equal(JSON.parse(await readFile(join(app, 'package.json'), 'utf8')).name, 'zab-olty');
+  assert.match(await readFile(join(app, 'README.md'), 'utf8'), /`pnpm run dev`/);
+});
+
+test('--dir rewrites every starter mention of sp/', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'spacepress-scaffold-dir-text-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { SP_BIN: _, ...env } = process.env;
+  const app = join(root, 'cms-app');
+  await exec(process.execPath, [command, app, '--dir', 'apps/cms', '--no-install'], { cwd: root, env });
+  for (const file of ['README.md', 'apps/cms/app/page.tsx']) {
+    const text = await readFile(join(app, file), 'utf8');
+    assert.doesNotMatch(text, /(^|[^/\w])sp\/(app|actions)/m, file);
+    assert.match(text, /apps\/cms\/(app|actions)/, file);
+  }
+  // The folder is written into TSX, JSON and Markdown, so it takes only plain name characters.
+  for (const dir of ['cms{', 'my app', 'a/"b']) {
+    await assert.rejects(exec(process.execPath, [command, join(root, 'bad'), '--dir', dir, '--no-install'], { cwd: root, env }), /Invalid --dir/, dir);
+  }
+});

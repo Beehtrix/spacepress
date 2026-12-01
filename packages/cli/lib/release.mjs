@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { constants, createReadStream } from 'node:fs';
 import { access, chmod, lstat, mkdir, mkdtemp, open, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,21 +13,26 @@ export const metadata = JSON.parse(await readFile(new URL('../package.json', imp
 export const targets = Object.freeze({
   'darwin-arm64': 'aarch64-apple-darwin',
   'darwin-x64': 'x86_64-apple-darwin',
-  'linux-arm64': 'aarch64-unknown-linux-gnu',
-  'linux-x64': 'x86_64-unknown-linux-gnu',
+  // Statically linked, so one build runs on any Linux: glibc of any age, musl/Alpine, emulators.
+  'linux-arm64': 'aarch64-unknown-linux-musl',
+  'linux-x64': 'x86_64-unknown-linux-musl',
 });
-/** Every archive the release workflow builds: the downloadable targets plus musl and Windows, for SP_BIN. */
-export const releaseTargets = Object.freeze([...Object.values(targets), 'aarch64-unknown-linux-musl', 'x86_64-unknown-linux-musl', 'x86_64-pc-windows-msvc']);
+/** Every archive the release workflow builds: the downloadable targets plus glibc Linux and Windows, for SP_BIN. */
+export const releaseTargets = Object.freeze([...Object.values(targets), 'aarch64-unknown-linux-gnu', 'x86_64-unknown-linux-gnu', 'x86_64-pc-windows-msvc']);
 export const releasePage = (version) => `https://github.com/spacefast/spacepress/releases/tag/v${version}`;
+/**
+ * The npm package that carries each downloadable target's compiler. package.json lists them all
+ * as optionalDependencies at this package's exact version; npm installs only the one whose os and
+ * cpu match the machine, so installing needs no download and no install script.
+ */
+export const platformPackages = Object.freeze(Object.fromEntries(Object.entries(targets).map(([key, target]) => {
+  const [os, cpu] = key.split('-');
+  return [target, { name: `@spacepress/cli-${key}`, os, cpu }];
+})));
 
 export function releaseTarget({ platform = process.platform, arch = process.arch } = {}) {
   const target = targets[`${platform}-${arch}`];
-  if (!target) throw new Error(`No prebuilt SpacePress compiler for ${platform}/${arch}. Supported: macOS and glibc Linux, arm64 or x64. Set SP_BIN to an absolute path to your own compatible compiler.`);
-  if (platform === 'linux' && platform === process.platform && arch === process.arch) {
-    const glibc = process.report.getReport().header.glibcVersionRuntime;
-    const [major, minor] = (glibc || '').split('.').map(Number);
-    if (!glibc || major < 2 || (major === 2 && minor < 39)) throw new Error('The Linux download requires glibc 2.39+ (Ubuntu 24.04 or newer). On older glibc or musl/Alpine, provide a compatible compiler with SP_BIN.');
-  }
+  if (!target) throw new Error(`No prebuilt SpacePress compiler for ${platform}/${arch}. Supported: macOS and Linux, arm64 or x64. Set SP_BIN to an absolute path to your own compatible compiler.`);
   return target;
 }
 
@@ -110,12 +116,26 @@ async function cached(directory, { version, target }) {
   }
 }
 
+/** The compiler from the platform package npm installed for this machine, or undefined. */
+export async function packaged({ platform = process.platform, arch = process.arch } = {}) {
+  const entry = platformPackages[targets[`${platform}-${arch}`]];
+  if (!entry) return undefined;
+  let manifest;
+  try { manifest = createRequire(import.meta.url).resolve(`${entry.name}/package.json`); }
+  catch { return undefined; }
+  const { version } = JSON.parse(await readFile(manifest, 'utf8'));
+  if (version !== metadata.version) throw new Error(`${entry.name} is ${version}, but spacepress is ${metadata.version}. Reinstall your dependencies.`);
+  return executable(join(dirname(manifest), 'spacepress'));
+}
+
 export async function compiler({ env = process.env } = {}) {
   if (env.SP_BIN) {
     if (!isAbsolute(env.SP_BIN)) throw new Error('SP_BIN must be an absolute path to a provided SpacePress compiler, not a command or relative path.');
     try { return await executable(env.SP_BIN); }
     catch (error) { throw new Error(`Cannot use SP_BIN=${env.SP_BIN}: ${error.message}`); }
   }
+  const bundled = await packaged();
+  if (bundled) return bundled;
   const version = metadata.version;
   const target = releaseTarget();
   const cache = env.SP_CACHE_DIR || join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'sp/npm');
@@ -158,7 +178,8 @@ export async function compiler({ env = process.env } = {}) {
     const next = unpublished
       ? `The compiler for SpacePress ${version} is not downloadable from ${env.SP_RELEASE_BASE_URL ? 'SP_RELEASE_BASE_URL' : releasePage(version)}. Either the release is not published yet or its assets are not public. Retry once it is, or set SP_BIN=/absolute/path/to/spacepress (build one with \`cargo build --release\` in a checkout of https://github.com/spacefast/spacepress).`
       : 'No Rust build or alternate executable was attempted. Retry, or set SP_BIN=/absolute/path/to/spacepress to use a compiler you provide.';
-    throw new Error(`Cannot install SpacePress ${version} for ${target}: ${error.message}\n${next}`);
+    const optional = platformPackages[target] ? `\nnpm normally installs this compiler as ${platformPackages[target].name}; if you installed with --omit=optional or --no-optional, reinstall without it.` : '';
+    throw new Error(`Cannot install SpacePress ${version} for ${target}: ${error.message}\n${next}${optional}`);
   } finally {
     await rm(temporary, { recursive: true, force: true });
     if (stage) await rm(stage, { recursive: true, force: true });

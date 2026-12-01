@@ -1,6 +1,6 @@
 {
   "name": "create-spacepress",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Create a SpacePress site with pages, sample content and a form, running on local WordPress",
   "type": "module",
   "license": "MIT",

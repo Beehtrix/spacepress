@@ -55,6 +55,8 @@ export async function archive({ binary, target, output, revision, workingTree = 
     })).stdout);
     const dependencies = [];
     const upstreamNotices = new Map();
+    /** Standard license texts kept in this repository, for dependencies that ship none. */
+    const canonical = { 'MPL-2.0': 'licenses/MPL-2.0.txt' };
     for (const dependency of metadata.packages.filter((dependency) => dependency.source !== null)) {
       const directory = dirname(dependency.manifest_path);
       const retained = new Set();
@@ -79,6 +81,14 @@ export async function archive({ binary, target, output, revision, workingTree = 
         retained.add(relative);
       }
       let upstreamNotice;
+      if (!retained.size && canonical[dependency.license]) {
+        // Some crates (servo's selectors) ship no license file in the tarball or the repository;
+        // their files carry the notice header, and the license itself is the standard text.
+        const destination = join(stage, 'licenses/rust', `${dependency.name}-${dependency.version}`, 'LICENSE');
+        await mkdir(dirname(destination), { recursive: true });
+        await copyFile(new URL(canonical[dependency.license], root), destination);
+        retained.add('LICENSE');
+      }
       if (!retained.size) {
         // Some Oxc crates omit the workspace license from their registry tarball.
         // Recover it only from the exact Git revision recorded by Cargo's package.
@@ -88,19 +98,27 @@ export async function archive({ binary, target, output, revision, workingTree = 
         // `repository` may point inside the repo (`/owner/repo/tree/main/crate`); raw files live at /owner/repo/<sha>/.
         const [owner, repo] = repository.pathname.split('/').filter(Boolean);
         if (!owner || !repo) throw new Error(`No verifiable original license notice for ${dependency.name}.`);
-        const url = `https://raw.githubusercontent.com/${owner}/${repo.replace(/\.git$/, '')}/${vcs.git.sha1}/LICENSE`;
-        let bytes = upstreamNotices.get(url);
-        if (!bytes) {
+        // Repositories name the file differently (taffy keeps LICENSE.md); take the first that exists.
+        const base = `https://raw.githubusercontent.com/${owner}/${repo.replace(/\.git$/, '')}/${vcs.git.sha1}/`;
+        let url, bytes, status;
+        for (const name of ['LICENSE', 'LICENSE.md', 'LICENSE.txt', 'LICENSE-MIT', 'LICENSE-APACHE', 'COPYING']) {
+          url = base + name;
+          bytes = upstreamNotices.get(url);
+          if (bytes) break;
           const response = await fetch(url, { signal: AbortSignal.timeout(30000) });
-          if (!response.ok) throw new Error(`Cannot retrieve original license for ${dependency.name} from its recorded source revision (HTTP ${response.status}).`);
+          status = response.status;
+          if (!response.ok) { await response.body?.cancel(); continue; }
           bytes = Buffer.from(await response.arrayBuffer());
           if (!bytes.length || bytes.length > 1024 * 1024) throw new Error(`Invalid upstream notice size for ${dependency.name}.`);
           upstreamNotices.set(url, bytes);
+          break;
         }
-        const destination = join(stage, 'licenses/rust', `${dependency.name}-${dependency.version}`, 'LICENSE');
+        if (!bytes) throw new Error(`Cannot retrieve original license for ${dependency.name} from its recorded source revision (HTTP ${status}).`);
+        const notice = url.slice(base.length);
+        const destination = join(stage, 'licenses/rust', `${dependency.name}-${dependency.version}`, notice);
         await mkdir(dirname(destination), { recursive: true });
         await writeFile(destination, bytes);
-        retained.add('LICENSE');
+        retained.add(notice);
         upstreamNotice = { url, sha256: createHash('sha256').update(bytes).digest('hex') };
       }
       dependencies.push({ name: dependency.name, version: dependency.version, source: dependency.source, repository: dependency.repository, license: dependency.license, notices: [...retained].sort(), ...(upstreamNotice ? { upstreamNotice } : {}) });

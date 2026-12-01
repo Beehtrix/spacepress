@@ -819,7 +819,13 @@ pub(super) fn run(args: &crate::cli::Args) -> ExitCode {
     let out = match emit_wp_content(&project, &root, &built) {
         Ok(directory) => directory,
         Err(error) => {
-            eprintln!("error: couldn't write wp-content: {error}");
+            // Some I/O errors display as an empty string; their debug form still names the cause.
+            let message = error.to_string();
+            if message.is_empty() {
+                eprintln!("error: couldn't write wp-content: {error:?}");
+            } else {
+                eprintln!("error: couldn't write wp-content: {message}");
+            }
             return ExitCode::from(1);
         }
     };

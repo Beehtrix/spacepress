@@ -13,7 +13,7 @@ Website: [spacepress.dev](https://spacepress.dev) · Repository: [github.com/spa
 Requires **Node.js 22+**. No Rust toolchain or Docker required.
 
 ```bash
-npm create spacepress@0.3.0 my-app
+npm create spacepress@0.3.2 my-app
 cd my-app
 npm run dev
 ```
@@ -148,7 +148,7 @@ Install the standalone importer with `cargo install --path migrate`. See the [im
 | Package | Path | Description |
 |---|---|---|
 | `spacepress` | [`packages/cli`](packages/cli/README.md) | npm launcher that installs and runs the native Rust compiler binary |
-| `create-spacepress` | [`packages/create-spacepress`](packages/create-spacepress/README.md) | Project scaffolder (`npm create spacepress@0.3.0 my-app`) |
+| `create-spacepress` | [`packages/create-spacepress`](packages/create-spacepress/README.md) | Project scaffolder (`npm create spacepress@0.3.2 my-app`) |
 | `@spacepress/astro` | [`packages/astro`](packages/astro/README.md) | Astro 7+ build-time/live content loaders, cache tags & signed webhooks |
 | `@spacepress/blocks` | [`packages/blocks`](packages/blocks/README.md) | Author Gutenberg content and WordPress block themes in TSX |
 | `@spacepress/frontend` | [`packages/frontend`](packages/frontend/README.md) | First-party Tailwind and browser asset build tooling |

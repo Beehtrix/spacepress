@@ -10,6 +10,9 @@ export async function releaseVersion(requested) {
   for (const file of ['packages/cli/package.json', 'packages/create-spacepress/package.json']) {
     const metadata = JSON.parse(await readFile(new URL(file, root), 'utf8'));
     if (metadata.version !== version) throw new Error(`${file} version ${metadata.version} differs from Cargo.toml ${version}. Update all three before packaging.`);
+    for (const [name, wanted] of Object.entries(metadata.optionalDependencies ?? {})) {
+      if (wanted !== version) throw new Error(`${file} pins ${name}@${wanted}; platform compiler packages must be exactly ${version}.`);
+    }
   }
   if (requested && requested.replace(/^v/, '') !== version) throw new Error(`Requested release ${requested} differs from package version ${version}.`);
   return version;

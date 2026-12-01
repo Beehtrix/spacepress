@@ -8,13 +8,13 @@ The official npm launcher for the **SpacePress** (`spacepress.dev`) compiler and
 
 ## Installation
 
-Install as a dev dependency in your SpacePress project (or scaffold a new project with `npm create spacepress@0.3.0 my-app`):
+Install as a dev dependency in your SpacePress project (or scaffold a new project with `npm create spacepress@0.3.2 my-app`):
 
 ```bash
 npm install -D spacepress
 ```
 
-During `postinstall`, the package downloads the prebuilt native Rust binary for your OS and CPU architecture. To point the launcher at a locally compiled binary instead, set `SP_BIN=/absolute/path/to/spacepress`.
+npm installs the prebuilt native compiler for your OS and CPU as an optional dependency (`@spacepress/cli-<platform>`: macOS and Linux, arm64 and x64; the Linux build is static, so it runs on any glibc and on musl/Alpine); there is no install script. If that package is missing (for example after `--omit=optional`), the launcher downloads the same compiler from the GitHub release on first run. To use a locally compiled binary instead, set `SP_BIN=/absolute/path/to/spacepress`.
 
 ## Common Commands
 
@@ -57,4 +57,4 @@ Run `npx spacepress --help` or `npx spacepress help <command>` for complete opti
 ## Documentation & License
 
 - Documentation: [spacepress.dev/docs](https://spacepress.dev/docs) · [Interactive Guide](https://spacepress.dev/guide)
-- License: MIT (the downloaded compiler archive also embeds the GPL-2.0-or-later WordPress PHP runtime plugins; see [`LICENSING.md`](../../LICENSING.md)).
+- License: MIT (the `@spacepress/cli-<platform>` compiler packages also embed the GPL-2.0-or-later WordPress PHP runtime plugins; see [`LICENSING.md`](../../LICENSING.md)).
