@@ -49,6 +49,80 @@ screens, `npm run screens` exports them again in about a second.
 
 ## How it fits together
 
+### How the window is built
+
+The screens start as TypeScript in `backend/` and end up as plain files inside the app. Two
+builds meet in it: SpacePress compiles and exports the page, and Vite bundles the shell's script.
+`npm run tauri build` runs all of it.
+
+```mermaid
+flowchart TD
+  subgraph project["backend/ : one SpacePress project"]
+    server["sp/schema.ts, sp/server.ts<br/>tables and functions"]
+    api["sp/_generated/api<br/>typed references to the functions"]
+    notes["sp/components/Notes.tsx<br/>'use client': the window"]
+    page["sp/app/(app)/desktop/<br/>page.tsx and stylesheets"]
+  end
+  subgraph script["desktop/src/ : the shell's script"]
+    src["shell.ts, editor.ts, saving.ts"]
+  end
+  server -- "spacepress build" --> api
+  api -- "imported as api" --> notes
+  notes --> page
+  page -- "spacepress dev, started by screens.mjs" --> site["local site<br/>localhost:8897"]
+  site -- "spacepress export --site" --> dist
+  subgraph dist["desktop/dist/ : the window as plain files"]
+    html["desktop.html<br/>the page, rendered"]
+    store["notes.HASH.js<br/>Notes.tsx, compiled"]
+    client["spacepress-client.js<br/>calls the functions"]
+    runtime["Interactivity API runtime"]
+  end
+  src -- "npm run native (Vite)" --> native["desktop/gen/native.js<br/>one file"]
+  dist -- "bundled as the app's pages" --> app
+  native -- "compiled into the shell" --> app
+  rust["desktop/src-tauri/<br/>the shell (Rust)"] -- "tauri build" --> app(["Space Notes.app"])
+```
+
+### How the window runs
+
+Nothing in the window talks to the network. The component calls the backend the way any
+SpacePress client component does, and the shell's script hands each call to the shell, which adds
+the session and sends it to the Space.
+
+```mermaid
+sequenceDiagram
+  participant P as Notes component<br/>(compiled Notes.tsx)
+  participant S as Shell's script<br/>(window.spaceNotes)
+  participant R as Shell<br/>(Rust)
+  participant B as Space<br/>(sp/server.ts)
+
+  Note over P,R: The shell opens desktop.html and runs its script before the page loads
+  P->>S: account()
+  S->>R: account
+  R-->>P: who is signed in, from the Keychain
+
+  Note over P,B: Reading the list
+  P->>P: useMutation(api.listNotes).mutate()
+  P->>S: fetch to list-notes, at the exported address
+  Note over S: installFetch takes the call
+  S->>R: call, by the function's name
+  R->>B: POST list-notes, with the session added
+  B-->>R: the person's notes
+  R-->>P: the answer, as a Response
+  P->>P: setRows: the sidebar redraws
+
+  Note over P,B: Typing in a note
+  P->>S: open(id, text): the editor shows the note
+  S->>S: the person types, saving.ts orders the saves
+  S->>P: save(id, text)
+  P->>S: fetch to save-note, through api.saveNote
+  S->>R: call
+  R->>B: POST save-note, with the session added
+  B-->>P: the saved note
+```
+
+### The parts
+
 **The screens are a SpacePress client component.**
 [`Notes.tsx`](backend/sp/components/Notes.tsx) is the whole window: the signed-out screen, the
 sidebar, the toolbar, the delete alert. It starts with `"use client"`, keeps its state with
