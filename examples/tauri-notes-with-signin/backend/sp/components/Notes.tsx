@@ -39,6 +39,8 @@ interface Desk {
   drop(id: number): void;
   /** Try again what could not be saved. */
   retry(): void;
+  /** Forget every note's unsaved text: it belonged to a session that is over. */
+  reset(): void;
 }
 
 /** A note as the list shows it. */
@@ -133,7 +135,9 @@ export function Notes() {
       try {
         await desk()?.signOut();
       } catch (refused) {
-        // The Keychain kept the ended session. Signing in again replaces it.
+        // The Keychain kept the ended session. Signing in again replaces it. What wasn't saved
+        // under it is dropped all the same: nothing of it may be sent as whoever signs in next.
+        desk()?.reset();
         setNotice("Your session ended. Sign in again. (" + String(refused) + ")");
       }
       return;
@@ -325,7 +329,8 @@ export function Notes() {
   const again = async () => {
     await refresh();
     // Text a save could not deliver, while offline say, is tried again along with the list.
-    desk()?.retry();
+    // Only while signed in: nothing is sent from the signed-out screen.
+    if (stage === "notes") desk()?.retry();
   };
 
   useMount(() => {

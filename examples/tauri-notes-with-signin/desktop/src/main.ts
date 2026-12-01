@@ -15,7 +15,12 @@ shell.installFetch();
 const notes = createNotes();
 const spaceNotes = {
   account: shell.account,
-  signIn: shell.signIn,
+  async signIn() {
+    const account = await shell.signIn();
+    // Whatever was left unsaved belonged to the session before this one.
+    notes.reset();
+    return account;
+  },
   async signOut() {
     await shell.signOut();
     // Text that wasn't saved yet belonged to the person who just left.
@@ -32,6 +37,7 @@ const spaceNotes = {
   release: notes.release,
   drop: notes.drop,
   retry: notes.retry,
+  reset: notes.reset,
 };
 
 declare global {
