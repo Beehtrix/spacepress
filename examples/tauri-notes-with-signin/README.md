@@ -1,0 +1,188 @@
+# Space Notes, with Sign in with Spacefast
+
+The notes app of [`../tauri-notes`](../tauri-notes), with two changes: its backend is a
+[Spacefast](https://spacefast.com) Space, and people sign in with their Spacefast account instead
+of a WordPress one. Read that example first for the window, the menu bar and the Liquid Glass
+look; this one is about the sign-in.
+
+It runs at <https://space-notes.space.fast>: the Space's home page offers the app as a download.
+
+```
+backend/                  the SpacePress project (the Space runs it)
+  sp/schema.ts            two tables no client can touch: notes and sessions
+  sp/server.ts            the functions the app calls: signIn, listNotes, saveNote, ...
+  sp/app/callback/        the OAuth redirect page, served at /callback
+  sp/app/page.tsx         the Space's home page: what the app is, and the download
+desktop/                  the macOS app
+  .env.example            the settings a build needs (below)
+  src/                    the screens (React), built on native.css
+  src-tauri/
+    build.rs              reads the settings into the build
+    src/sign_in.rs        the OAuth flow, in the person's browser
+    src/space.rs          the session in the Keychain, and requests that carry it
+```
+
+## Settings
+
+The source names no Space and no OAuth app. A build of the app gets them from the environment, or
+from `desktop/.env.local` (copy [`desktop/.env.example`](desktop/.env.example); git ignores the
+copy). [`build.rs`](desktop/src-tauri/build.rs) compiles them in, so a built app needs no
+environment, and stops the build with a message when one is missing.
+
+| Name                       | What it is                                                                                           | This example's own                     |
+| -------------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `SPACE_NOTES_URL`          | The Space's address, with no trailing slash.                                                         | `https://space-notes.space.fast`       |
+| `SPACE_NOTES_CLIENT_ID`    | The client ID of the team's OAuth app.                                                               | `cb9a573c-69eb-45e6-861f-725dcefcd435` |
+| `SPACE_NOTES_REDIRECT_URL` | Optional. The redirect URL registered on the OAuth app, when it is not `<SPACE_NOTES_URL>/callback`. | not set                                |
+
+None of them is a secret, and the example has none: the app is a public OAuth client, so there is
+no client secret, and the Space has no variables to set. The values in the last column build the
+app against the Space above. To sign in to it you need a Spacefast account; for your own team,
+follow the next section.
+
+The backend reads no settings. Two addresses are fixed in the source because they are Spacefast's
+and the same for everyone: the OpenID Connect issuer in `sign_in.rs` and the userinfo endpoint in
+`server.ts`.
+
+## Set it up for your own team
+
+### 1. The Space
+
+Publish `backend/` as a Space (`sf publish` from `backend/`, or your agent's Spacefast connector).
+Its address is `SPACE_NOTES_URL`.
+
+Then set who can reach it. A new Space is private, and neither the app nor a browser in the middle
+of signing in has a session on it.
+
+| Setting                  | Value               | Why                                                                              |
+| ------------------------ | ------------------- | -------------------------------------------------------------------------------- |
+| Sharing → public rule    | `/wp-json`, viewer  | The app calls the backend's functions there. Each one checks the session itself. |
+| Sharing → public rule    | `/callback`, viewer | The browser lands there from Spacefast, signed out of the Space.                 |
+| Sharing → general access | Public, viewer      | Only for the home page and the download. Leave it off to keep those private.     |
+| Sharing → search engines | Blocked             | The home page is an example, not a product page.                                 |
+| Title and address        | Yours               | Changing the address later changes `SPACE_NOTES_URL` and the redirect URL below. |
+
+From a terminal, the two rules are:
+
+```sh
+sf share grant --to public --role viewer --path '/wp-json/**' --path '/callback' --target live
+```
+
+The data stays behind the session check in every function, whatever the sharing is: the tables
+are closed (`access: "system"`), so no client reaches a row around the functions.
+
+### 2. The Sign in with Spacefast app
+
+my.spacefast.com → your team → OAuth apps → New Sign-In App.
+
+| Field               | Value                           | Why                                                                                          |
+| ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------- |
+| Name                | Yours                           | People see it on Spacefast's consent page.                                                   |
+| Redirect URL        | `https://<your-space>/callback` | To the letter, and HTTPS: the authorization page refuses `http://`, loopback included.       |
+| Server-side app     | Off                             | A desktop app can keep no secret. Off makes it a public client that proves itself with PKCE. |
+| Run team connectors | Off                             | The app only needs to know who signed in.                                                    |
+
+The app asks for the scopes `openid profile`: the account id (`sub`) and a name, and no access to
+anything else. Its client ID is `SPACE_NOTES_CLIENT_ID`.
+
+The redirect goes through the Space because of that HTTPS rule. The page at `/callback`
+([`route.ts`](backend/sp/app/callback/route.ts)) hands the browser on to
+`http://127.0.0.1:47811/callback`, where the app is listening. The port is fixed in both
+`route.ts` and `sign_in.rs`; change it in both or not at all.
+
+### 3. The app
+
+```sh
+cd desktop
+cp .env.example .env.local   # then fill in the two values
+npm install
+npm run tauri dev
+```
+
+## How the sign-in works
+
+The app is a **Sign in with Spacefast app** of your team (an OAuth app). A desktop app can keep no
+secret, so it is a public client and proves itself with PKCE.
+
+1. **The browser.** [`sign_in.rs`](desktop/src-tauri/src/sign_in.rs) opens Spacefast's
+   authorization page with a PKCE challenge, a `state` and a `nonce`, and listens on a port on
+   this Mac (`http://127.0.0.1:47811/callback`). The app never shows a sign-in form: the
+   person's browser has their account, their password manager and their passkeys.
+2. **The code.** Spacefast sends the browser to the OAuth app's redirect URL with a code. That
+   URL is the Space's `/callback`. The page hands the browser on to the port, and only to that
+   fixed address. The app checks the `state` and who answered, trades the code and the PKCE
+   verifier for tokens, and checks that the ID token is for this app and this sign-in. The code
+   crosses the page, and is worth nothing there without the verifier.
+3. **The session.** The app hands the access token to the backend's `signIn`
+   ([`server.ts`](backend/sp/server.ts)). The backend asks Spacefast's userinfo endpoint whose
+   token it is, so nothing the app claims is trusted, and answers with a session token of its
+   own. It stores only the token's SHA-256, next to the person's Spacefast account id (`sub`).
+4. **After that**, the Spacefast tokens are dropped. The session token lives in the macOS
+   Keychain; [`space.rs`](desktop/src-tauri/src/space.rs) adds it to every call, so it never
+   reaches the web view.
+
+Every function in `server.ts` starts by finding the session, and reads or changes only that
+person's notes.
+
+## Ship a download
+
+The Space's home page offers the app as a download, served by the Space itself.
+
+```sh
+cd desktop && npm run tauri build
+ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/Space Notes.app" \
+  ../backend/public/downloads/Space-Notes-0.1.0-macos-arm64.zip
+```
+
+Then publish `backend/` again. The file name carries the version: keep it in step with `VERSION`
+in [`page.tsx`](backend/sp/app/page.tsx). The zip is ignored by git, and the build is not signed,
+so the page tells people the one Terminal line macOS needs the first time.
+
+## Work on the backend
+
+Run it locally and build the app against it. The sign-in is still the real one, so the redirect
+URL stays the published Space's:
+
+```sh
+../../target/release/spacepress dev backend --port 8897
+cd desktop && SPACE_NOTES_URL=http://localhost:8897 \
+  SPACE_NOTES_REDIRECT_URL=https://<your-space>/callback npm run tauri dev
+```
+
+## Good to know
+
+- **The list is asked for, not pushed.** The backend's functions are plain calls, so the app asks
+  again every few seconds and when its window comes forward. The first example reads a table
+  directly and gets SpacePress's live reads instead.
+- **A session lasts 30 days** (`SESSION_DAYS` in `server.ts`). Signing out deletes it on the
+  backend as well as in the Keychain.
+- **People are keyed by `sub`**, their Spacefast account id, never by email: an email can change.
+- **Spacefast compiles a Space with its released SpacePress.** This repository's `main` is ahead
+  of it (the `f.*` field namespace and context-first handlers), so until that release reaches
+  Spacefast, publish `sp/schema.ts`, `sp/server.ts` and the callback route written for the
+  released API.
+- **The backend is still named `tauri-notes`** (`spacepress.config.ts`), from before the app was
+  called Space Notes. The name is in the address of every function (`ABILITIES` in `space.rs`),
+  so the two change together or not at all.
+
+## What the look was built from
+
+- **Apple's Human Interface Guidelines** decide where the glass goes: on the layer of navigation
+  and controls (the sidebar, the toolbar's capsules, the delete alert), never on the content.
+- **[`native.css`](desktop/src/native.css)** is the stylesheet Spacefast's desktop apps start
+  from, with its macOS tier.
+- **Three community agent skills for Liquid Glass** were read as references for
+  [`glass.css`](desktop/src/glass.css): the blur and saturation values of a glass control, the
+  light on its rim, and the fallbacks for Reduce Transparency, Increase Contrast and Reduce
+  Motion.
+  - [Liquid Glass for the Web](https://github.com/Zettersten/skills/blob/main/skills/liquid-glass/SKILL.md) (Zettersten)
+  - [apple-liquid-glass](https://github.com/xenitV1/liquid-glass-skill) (xenitV1), which also covers Tauri windows
+  - [liquid-glass](https://tessl.io/registry/skills/github/fengshao1227/ccg-workflow/liquid-glass) (ccg-workflow)
+
+  They style glass in CSS. Here the sidebar shows the system's own material instead
+  (`liquidGlassRegular` in `tauri.conf.json`), so only the toolbar's capsules and the alert are
+  drawn by the page.
+- **The icon** is a black glyph on Spacefast's green, as its
+  [brand guide](https://design.space.fast) sets app icons. The glyph was generated with Codex's
+  image tool and traced to a path ([`app-icon.svg`](desktop/app-icon.svg)). The home page uses
+  the same guide's greys.

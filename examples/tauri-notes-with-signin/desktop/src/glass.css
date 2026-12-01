@@ -1,0 +1,366 @@
+/*
+ * glass.css: Liquid Glass where Apple's guidelines put it, on top of native.css.
+ *
+ * Liquid Glass is for the layer of navigation and controls that floats above the content, and
+ * never for the content itself. So in this window:
+ *
+ * - the sidebar is a floating glass panel. It is real glass: tauri.conf.json asks the system for
+ *   the `liquidGlassRegular` window material (the older sidebar material before macOS 26), and
+ *   the page leaves the panel see-through so the material shows there and nowhere else;
+ * - the toolbar has no bar. Its controls are glass capsules that float over the note, which
+ *   scrolls underneath them;
+ * - the note, and the signed-out screen, sit on the plain opaque content background.
+ *
+ * The sidebar collapses, as a Mac sidebar does: its button, View > Hide Sidebar and ⌃⌘S.
+ *
+ * These rules sit outside native.css's cascade layer, so they win over it.
+ */
+:root {
+  /* The content layer: opaque, and what everything that isn't glass is painted with. */
+  --content: var(--sf-content);
+
+  /* The sidebar's own tint over the system material. */
+  --glass-tint: rgb(255 255 255 / 0.3);
+  /* A toolbar capsule: drawn by the page, over the note, with light on its edge. */
+  --glass-rim: rgb(255 255 255 / 0.7);
+  --glass-rim-2: rgb(0 0 0 / 0.08);
+  --glass-control: rgb(255 255 255 / 0.7);
+  --control-shadow: 0 2px 10px rgb(0 0 0 / 0.1), 0 0.5px 1.5px rgb(0 0 0 / 0.08);
+  /* An alert: thicker glass, since it carries text over whatever is behind it. */
+  --glass-alert: rgb(250 250 252 / 0.8);
+  --alert-shadow: 0 24px 60px rgb(0 0 0 / 0.22), 0 2px 8px rgb(0 0 0 / 0.1);
+  --scrim: rgb(0 0 0 / 0.16);
+  --destructive: #e0352b;
+  /* Fills drawn on glass: the search field, a selected row, a pressed button. */
+  --fill: rgb(0 0 0 / 0.055);
+  --fill-strong: rgb(0 0 0 / 0.1);
+  /* For Reduce Transparency, and for a browser, which has no window material. */
+  --glass-solid: var(--sf-sidebar);
+
+  /* Shapes nest: the panel's corner is the window's minus the gutter around it. */
+  --gutter: 8px;
+  /* Also the `rx` of the cut-out in .sidebar-slot::before. */
+  --r-panel: 18px;
+  --r-row: 9px;
+  --r-pill: 999px;
+  --sidebar-move: 280ms cubic-bezier(0.32, 0.72, 0, 1);
+
+  --sf-toolbar-height: 52px;
+  --sf-sidebar-width: 256px;
+  --sf-selection-quiet: var(--fill-strong);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --glass-tint: rgb(255 255 255 / 0.03);
+    --glass-rim: rgb(255 255 255 / 0.18);
+    --glass-rim-2: rgb(255 255 255 / 0.07);
+    --glass-control: rgb(72 72 78 / 0.66);
+    --control-shadow: 0 2px 12px rgb(0 0 0 / 0.4), 0 0.5px 1.5px rgb(0 0 0 / 0.3);
+    --glass-alert: rgb(46 46 50 / 0.78);
+    --alert-shadow: 0 24px 60px rgb(0 0 0 / 0.5), 0 2px 8px rgb(0 0 0 / 0.3);
+    --scrim: rgb(0 0 0 / 0.32);
+    --destructive: #ff453a;
+    --fill: rgb(255 255 255 / 0.075);
+    --fill-strong: rgb(255 255 255 / 0.14);
+  }
+}
+
+/* ── The window: content, with the sidebar floating at its leading edge ── */
+.sf-window {
+  grid-template-columns: calc(var(--sf-sidebar-width) + var(--gutter)) minmax(0, 1fr);
+  transition: grid-template-columns var(--sidebar-move);
+}
+.sf-window.is-collapsed {
+  grid-template-columns: 0 minmax(0, 1fr);
+}
+/* The slot is content with a sidebar-shaped hole in it: one opaque layer whose mask leaves out
+   the panel's rounded shape exactly, so the window's glass shows there and nowhere else. The
+   sidebar keeps its width while the slot closes over it, so nothing inside reflows. */
+.sidebar-slot {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: var(--gutter) 0 var(--gutter) var(--gutter);
+}
+.sidebar-slot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* Above the panel, so the cut's soft edge is content color and not the panel's tint over it. */
+  z-index: 1;
+  background: var(--content);
+  /* A rectangle with the panel's corner radius, at the panel's place, taken out of the layer. */
+  --panel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100%25' height='100%25'%3E%3Crect width='100%25' height='100%25' rx='18'/%3E%3C/svg%3E");
+  -webkit-mask-image: var(--panel), linear-gradient(#000, #000);
+  -webkit-mask-size:
+    var(--sf-sidebar-width) calc(100% - 2 * var(--gutter)),
+    100% 100%;
+  -webkit-mask-position:
+    var(--gutter) var(--gutter),
+    0 0;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-composite: xor;
+  mask-image: var(--panel), linear-gradient(#000, #000);
+  mask-size:
+    var(--sf-sidebar-width) calc(100% - 2 * var(--gutter)),
+    100% 100%;
+  mask-position:
+    var(--gutter) var(--gutter),
+    0 0;
+  mask-repeat: no-repeat;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.sf-sidebar,
+:root[data-sf-desktop-translucent] .sf-sidebar {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--sf-sidebar-width);
+  height: 100%;
+  gap: 8px;
+  padding: 10px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--r-panel);
+  /* No rim of its own: the glass is the system's, and its edge is where the content stops. */
+  background: var(--glass-tint);
+  box-shadow: none;
+  transition: opacity var(--sidebar-move);
+}
+.is-collapsed .sf-sidebar {
+  opacity: 0;
+}
+/* The window buttons sit in the sidebar's top corner, with its own button across from them. */
+:root[data-sf-desktop-titlebar="overlay"] .sf-sidebar {
+  padding-top: 48px;
+}
+.sidebar-toggle {
+  position: absolute;
+  top: 11px;
+  right: 10px;
+}
+/* A browser has no window material: the panel is the sidebar color instead. */
+:root:not([data-sf-desktop-translucent]) .sf-sidebar {
+  background: var(--glass-solid);
+}
+:root:not([data-sf-desktop-translucent]) body {
+  background: var(--content);
+}
+
+.sf-main,
+.sf-welcome {
+  background: var(--content);
+}
+.sf-main {
+  position: relative;
+}
+
+/* The toolbar has no bar: its controls float over the note, which scrolls beneath them. */
+.sf-toolbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 2;
+  gap: 8px;
+  padding: 0 10px 0 20px;
+  border: 0;
+  transition: padding var(--sidebar-move);
+}
+/* With the sidebar away, the toolbar starts after the window buttons. */
+:root[data-sf-desktop-titlebar="overlay"] .is-collapsed .sf-toolbar {
+  padding-left: 92px;
+}
+/* The scroll edge: where text slides under the controls it softens instead of ending at a line. */
+.sf-toolbar::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -14px;
+  z-index: -1;
+  background: linear-gradient(to bottom, var(--content) 30%, transparent);
+  opacity: 0.86;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  pointer-events: none;
+}
+
+/* ── Controls ──────────────────────────────────────────────────────────── */
+/* Toolbar actions are glass: related ones share a capsule, a lone one is a circle. */
+.capsule {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-pill);
+  background: var(--glass-control);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  box-shadow:
+    inset 0 0.5px 0 var(--glass-rim),
+    inset 0 0 0 0.5px var(--glass-rim-2),
+    var(--control-shadow);
+}
+.capsule > .sf-button--plain,
+.sidebar-toggle {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: var(--r-pill);
+  color: var(--sf-text);
+  transition:
+    background-color 120ms ease,
+    transform 120ms ease;
+}
+.capsule > .sf-button--plain:hover,
+.sidebar-toggle:hover {
+  background: var(--fill-strong);
+}
+.capsule > .sf-button--plain:active,
+.sidebar-toggle:active {
+  transform: scale(0.92);
+}
+.capsule > .sf-button--plain.is-on,
+.capsule > .sf-button--plain.is-on:hover {
+  color: var(--sf-accent);
+}
+/* On the sidebar's glass, controls are fills, not more glass. */
+.sf-field.search {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: var(--r-pill);
+  background: var(--fill);
+  box-shadow: inset 0 0 0 0.5px var(--glass-rim-2);
+}
+.sf-nav-item {
+  border-radius: var(--r-row);
+  transition: background-color 120ms ease;
+}
+.sf-nav-item:hover {
+  background: var(--fill);
+}
+.sf-nav-item:is([aria-current="page"], [aria-current="true"], [aria-selected="true"]) {
+  background: var(--fill-strong);
+}
+.sf-sidebar-footer .sf-button--plain:hover {
+  background: var(--fill-strong);
+}
+.sf-button {
+  border-radius: var(--r-pill);
+}
+.sf-button--primary {
+  min-height: 28px;
+  padding: 0 16px;
+}
+
+/* ── Alerts ────────────────────────────────────────────────────────────── */
+/* A question over the window: a glass panel, with the window dimmed and held behind it. */
+.sf-alert {
+  box-sizing: border-box;
+  width: 280px;
+  padding: 22px 16px 16px;
+  border: 0;
+  border-radius: 26px;
+  background: var(--glass-alert);
+  -webkit-backdrop-filter: saturate(180%) blur(30px);
+  backdrop-filter: saturate(180%) blur(30px);
+  box-shadow:
+    inset 0 0.5px 0 var(--glass-rim),
+    inset 0 0 0 0.5px var(--glass-rim-2),
+    var(--alert-shadow);
+  color: var(--sf-text);
+  text-align: center;
+}
+.sf-alert::backdrop {
+  background: var(--scrim);
+}
+.sf-alert[open] {
+  animation: alert-in 180ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+@keyframes alert-in {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+.sf-alert > h2 {
+  margin: 0 0 4px;
+  font-size: var(--sf-font-size);
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.sf-alert > p {
+  margin: 0 0 16px;
+  color: var(--sf-text-2);
+  font-size: var(--sf-caption-size);
+  line-height: 1.35;
+}
+.sf-alert-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.sf-alert-actions > .sf-button {
+  min-height: 30px;
+  background: var(--fill-strong);
+  box-shadow: none;
+  font-weight: 500;
+}
+.sf-alert-actions > .sf-button--destructive {
+  background: var(--destructive);
+  color: #fff;
+}
+.sf-alert-actions > .sf-button:active {
+  transform: scale(0.97);
+}
+
+/* ── When glass is the wrong answer ────────────────────────────────────── */
+/* Reduce Transparency: solid panels and controls, no blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .sf-sidebar,
+  :root[data-sf-desktop-translucent] .sf-sidebar {
+    background: var(--glass-solid);
+  }
+  .capsule {
+    background: var(--sf-control);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .sf-alert {
+    background: var(--sf-window);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .sf-toolbar::before {
+    opacity: 1;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+/* Increase Contrast: a plain, visible edge on every panel and control. */
+@media (prefers-contrast: more) {
+  .sf-sidebar,
+  :root[data-sf-desktop-translucent] .sf-sidebar {
+    box-shadow: inset 0 0 0 1px var(--sf-text-2);
+  }
+  .capsule,
+  .sf-alert,
+  .sf-field.search {
+    box-shadow: inset 0 0 0 1px var(--sf-text-2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sf-alert[open] {
+    animation: none;
+  }
+  .sf-window,
+  .sf-sidebar,
+  .sf-toolbar,
+  .capsule > .sf-button--plain,
+  .sidebar-toggle,
+  .sf-nav-item {
+    transition: none;
+  }
+}

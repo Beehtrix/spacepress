@@ -1,0 +1,12 @@
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import { installWindowChrome } from "./shell";
+import "./native.css";
+import "./app.css";
+import "./glass.css";
+
+installWindowChrome();
+
+const root = document.getElementById("root");
+if (!root) throw new Error("The app root is missing");
+createRoot(root).render(<App />);
