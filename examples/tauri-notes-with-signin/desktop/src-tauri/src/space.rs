@@ -22,6 +22,9 @@ const SPACE_URL: &str = env!("SPACE_NOTES_URL");
 /// The backend's functions (../../backend/sp/server.ts), as the WordPress Abilities they are.
 const ABILITIES: &str = "/wp-json/wp-abilities/v1/abilities/tauri-notes/";
 
+/// `errSecItemNotFound`: there was no item to delete.
+const ITEM_NOT_FOUND: i32 = -25300;
+
 /// The Keychain item: one per Space, named by the Space's address. A build for another Space, a
 /// local `spacepress dev` included, never reads this one's session or sends it there.
 const SERVICE: &str = "dev.spacepress.examples.tauri-notes-with-signin";
@@ -131,9 +134,15 @@ impl Space {
         Ok(self.account().expect("just kept"))
     }
 
-    fn forget(&self) -> Option<Session> {
-        let _ = delete_generic_password(SERVICE, SPACE_URL);
-        self.session.lock().unwrap().take()
+    /// Forget the session on this Mac. If the Keychain will not let go of it, nothing is
+    /// forgotten: the app would otherwise look signed out and be signed in again at next launch.
+    fn forget(&self) -> Result<Option<Session>, String> {
+        match delete_generic_password(SERVICE, SPACE_URL) {
+            Ok(()) => {}
+            Err(error) if error.code() == ITEM_NOT_FOUND => {}
+            Err(error) => return Err(format!("The Keychain kept the session: {error}")),
+        }
+        Ok(self.session.lock().unwrap().take())
     }
 
     /// End a session on the backend. Signing out does, and so does a sign-in that was called off
@@ -159,13 +168,14 @@ pub fn account(space: State<'_, Space>) -> Option<Account> {
     space.account()
 }
 
-/// Sign out: end the session on the backend, then forget it here, so the app is signed out even
-/// when the Space cannot be reached.
+/// Sign out: forget the session here, then end it on the backend. Forgetting comes first, so the
+/// app is signed out even when the Space cannot be reached; the session it could not end there
+/// is one nobody holds any more, and runs out by itself.
 #[tauri::command]
 pub async fn sign_out(space: State<'_, Space>) -> Result<(), String> {
     // A sign-in still under way must not land after this, wherever it has got to.
     space.call_off_sign_in();
-    if let Some(session) = space.forget() {
+    if let Some(session) = space.forget()? {
         space.end(&session.token).await;
     }
     Ok(())
@@ -198,11 +208,16 @@ const OURS: [&str; 4] = ["authorization", "content-length", "cookie", "host"];
 #[tauri::command]
 pub async fn space_fetch(request: SpaceRequest, space: State<'_, Space>) -> Result<SpaceResponse, String> {
     let url = Url::parse(&request.url).map_err(|_| "Not a URL.")?;
-    // The session goes to this app's own functions and nowhere else.
-    if !request.url.starts_with(&format!("{}{ABILITIES}", space_url())) {
+    // The session goes to this app's own functions and nowhere else. The address is checked as
+    // it will be sent: parsing has already resolved any `..` in it.
+    if !url.as_str().starts_with(&format!("{}{ABILITIES}", space_url())) {
         return Err("Not one of this app's functions.".into());
     }
-    let method = Method::from_bytes(request.method.to_uppercase().as_bytes()).map_err(|_| "Not an HTTP method.")?;
+    // Every function is called with POST (../../backend/sp/server.ts).
+    if !request.method.eq_ignore_ascii_case("POST") {
+        return Err("This app's functions are called with POST.".into());
+    }
+    let method = Method::POST;
     let token = space
         .session
         .lock()

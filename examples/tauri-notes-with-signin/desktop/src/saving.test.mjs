@@ -61,6 +61,26 @@ test("a failed save keeps the text, and tries again when asked", async () => {
   assert.equal(note.dirty, false);
 });
 
+test("a save that failed may still have landed: the text is sent again even if it looks saved", async () => {
+  const { calls, save, settle, texts } = backend();
+  const note = saving("A", save);
+  note.want("B");
+  await settle();
+  note.want("A");
+  // The backend took B, and the answer got lost.
+  calls[0].reject(new Error("connection closed"));
+  await settle();
+  assert.equal(note.dirty, true, "A looks saved, but what the backend holds is unknown");
+  assert.equal(note.took("B"), false, "the list's B is not newer than what was typed");
+  note.retry();
+  await settle();
+  assert.deepEqual(texts(), ["B", "A"]);
+  calls[1].resolve();
+  await settle();
+  assert.equal(note.dirty, false);
+  assert.equal(note.held, "A");
+});
+
 test("the list's text is taken only when nothing here is unsaved", async () => {
   const { calls, save, settle } = backend();
   const note = saving("A", save);

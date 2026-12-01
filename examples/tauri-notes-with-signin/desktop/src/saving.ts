@@ -10,6 +10,8 @@
 // - It compares with what the backend holds, not with what was last asked for. Type B, then
 //   undo back to A while B is being saved: A is saved again after it.
 // - A save that fails keeps the text. It is tried again on the next keystroke, and on `retry`.
+//   A save can fail after the backend took it (the answer got lost), so after a failure nothing
+//   is known about what the backend holds: the text is sent again even when it looks unchanged.
 
 /** One note's text on its way to the backend. */
 export interface Saving {
@@ -37,17 +39,21 @@ export function saving(held: string, save: (text: string) => Promise<unknown>): 
   let wanted = held;
   let running = false;
   let dropped = false;
+  // True after a failed save: it may or may not have reached the backend.
+  let unsure = false;
 
   async function run() {
     if (running) return;
     running = true;
-    while (wanted !== held && !dropped) {
+    while ((wanted !== held || unsure) && !dropped) {
       const text = wanted;
       try {
         await save(text);
         held = text;
+        unsure = false;
       } catch {
-        // Kept as it is: `wanted` still differs from `held`, so the next call tries again.
+        // The text is kept, and the next call sends it again whatever `held` says.
+        unsure = true;
         break;
       }
     }
@@ -62,7 +68,7 @@ export function saving(held: string, save: (text: string) => Promise<unknown>): 
       return held;
     },
     get dirty() {
-      return wanted !== held;
+      return wanted !== held || unsure;
     },
     want(text) {
       wanted = text;
@@ -72,7 +78,7 @@ export function saving(held: string, save: (text: string) => Promise<unknown>): 
       void run();
     },
     took(text) {
-      if (wanted !== held || running) return false;
+      if (wanted !== held || unsure || running) return false;
       wanted = held = text;
       return true;
     },

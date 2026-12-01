@@ -123,8 +123,9 @@ anything else. Its client ID is `SPACE_NOTES_CLIENT_ID`.
 
 The redirect goes through the Space because of that HTTPS rule. The page at `/callback`
 ([`route.ts`](backend/sp/app/callback/route.ts)) hands the browser on to
-`http://127.0.0.1:47811/callback`, where the app is listening. The port is fixed in both
-`route.ts` and `sign_in.rs`; change it in both or not at all.
+`http://127.0.0.1:47811/callback`, where the app is listening. The port is fixed in three places:
+`sign_in.rs`, the callback route in `backend/`, and its copy in `released-api/`, which is the one
+that gets published. Change all three or none.
 
 ### 3. The app
 
@@ -193,9 +194,10 @@ collapses, as a Mac sidebar does. The Dock icon counts the pinned notes.
 **A note is Markdown, styled where it stands.** [`Editor.tsx`](desktop/src/Editor.tsx) draws
 `# Hello` as a heading with its `#` still there, dimmed. What is typed is what is stored.
 
-**No text is lost on its way.** [`saving.ts`](desktop/src/saving.ts) sends one save at a time, the
+**Saves arrive in order.** [`saving.ts`](desktop/src/saving.ts) sends one save at a time, the
 newest text last, and keeps what a save could not deliver: offline, the text stays in the note
-and is tried again every few seconds. `npm test` in `desktop/` runs its tests.
+and is tried again every few seconds. It is kept in memory only, so quitting the app before a
+save got through loses that text. `npm test` in `desktop/` runs its tests.
 
 `npm run dev` serves the screens in a browser at <http://localhost:1421>, signed out, with
 native.css's neutral look; `?desktop=macos` previews the macOS one.
@@ -203,7 +205,9 @@ native.css's neutral look; `?desktop=macos` previews the macOS one.
 ## Ship a download
 
 The Space's home page offers the app as a download, served by the Space itself: a file in the
-published folder's `public/downloads/`.
+published folder's `public/downloads/`. Build it on an Apple silicon Mac: the page offers the
+download for Apple silicon and the file is named for it, and `tauri build` builds for the Mac it
+runs on.
 
 ```sh
 cd desktop && npm run tauri build
@@ -212,9 +216,11 @@ ditto -c -k --keepParent "src-tauri/target/release/bundle/macos/Space Notes.app"
   ~/space-notes-space/public/downloads/Space-Notes-0.1.0-macos-arm64.zip
 ```
 
-Then publish that folder again. The file name carries the version: keep it in step with `VERSION`
-in [`page.tsx`](backend/sp/app/page.tsx). The build is not signed, so the page tells people the
-one Terminal line macOS needs the first time.
+The file name carries the version, and so does `VERSION` in
+[`page.tsx`](backend/sp/app/page.tsx): keep them in step. The published folder is a copy, so after
+changing the page, lay the backend over it again (the two `rsync` lines of step 1) and then
+publish the folder. The build is not signed, so the page tells people the one Terminal line macOS
+needs the first time.
 
 ## Work on the backend
 

@@ -175,7 +175,7 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
     const again = () => {
       void refresh();
       // Text a save could not deliver, while offline say, is tried again along with the list.
-      for (const note of savings.current.values()) note.retry();
+      for (const [id, note] of savings.current) if (!removing.current.has(id)) note.retry();
     };
     const timer = window.setInterval(again, 5000);
     window.addEventListener("focus", again);
@@ -204,7 +204,8 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
     const note = await run(() => api.saveNote({ id, body }));
     setSending((count) => count - 1);
     if (!note) throw new Error("Not saved");
-    show(note);
+    // A save that landed just before the note was deleted must not bring it back to the list.
+    if (!removing.current.has(id)) show(note);
   }
   // Each note that was opened has its text's way to the backend (saving.ts), kept here so that it
   // outlasts the editor: text that could not be saved is still there when the note is opened again.
@@ -214,26 +215,45 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
   function savingOf(note: Note): Saving {
     let found = savings.current.get(note.id);
     if (!found) {
-      found = saving(note.body, (body) => latestSave.current(note.id, body));
+      // While the note is being deleted nothing is sent, and the text is kept: if the backend
+      // refuses the deletion, the note comes back with it.
+      found = saving(note.body, (body) =>
+        removing.current.has(note.id) ? Promise.reject(new Error("Being deleted")) : latestSave.current(note.id, body),
+      );
       savings.current.set(note.id, found);
     }
     return found;
   }
 
   // Pinning and deleting show at once and are taken back if the backend refuses them.
+  //
+  // A pin changes one thing about the row that is shown. The backend's answer carries the whole
+  // note as it was when the pin ran, and its text may be older than a save that landed since.
+  function showPinned(id: Note["id"], pinned: boolean) {
+    changes.current++;
+    setRows((shown) => sorted(shown.map((row) => (row.id === id ? { ...row, pinned } : row))));
+  }
   async function pin(note: Note) {
-    show({ ...note, pinned: !note.pinned });
-    const pinned = await run(() => api.pinNote({ id: note.id, pinned: !note.pinned }));
-    if (pinned) show(pinned);
+    showPinned(note.id, !note.pinned);
+    const answer = await run(() => api.pinNote({ id: note.id, pinned: !note.pinned }));
+    if (answer) showPinned(note.id, answer.pinned);
     else void refresh();
   }
+  // The notes being deleted, and those that are gone.
+  const removing = useRef(new Set<Note["id"]>());
   async function remove(note: Note) {
-    // Nothing more of it is saved.
-    savings.current.get(note.id)?.drop();
-    savings.current.delete(note.id);
+    removing.current.add(note.id);
     changes.current++;
     setRows((shown) => shown.filter((row) => row.id !== note.id));
-    if (!(await run(() => api.deleteNote({ id: note.id })))) void refresh();
+    if (await run(() => api.deleteNote({ id: note.id }))) {
+      // Gone: nothing more of it is saved.
+      savings.current.get(note.id)?.drop();
+      savings.current.delete(note.id);
+    } else {
+      // Still there, with whatever text was not saved yet.
+      removing.current.delete(note.id);
+      void refresh();
+    }
   }
 
   // File > New Note (⌘N), Edit > Find (⌘F) and View > Hide Sidebar (⌃⌘S) in the menu bar.
@@ -310,7 +330,13 @@ function Notes({ account, onSignedOut }: { account: Account; onSignedOut: (why?:
             <button
               className="sf-button sf-button--plain"
               type="button"
-              onClick={() => void shell.signOut().then(() => onSignedOut())}
+              onClick={() =>
+                void shell.signOut().then(
+                  () => onSignedOut(),
+                  // The Keychain kept the session: still signed in, and the toolbar says why.
+                  (error) => setProblem(String(error)),
+                )
+              }
             >
               Sign Out
             </button>
