@@ -432,6 +432,7 @@ fn syncs_files_and_records_both_ways_against_a_wordpress_site() {
         String::from_utf8_lossy(&second.stdout)
     );
     assert_eq!(git(&project, &["rev-parse", "HEAD"]), head);
+    assert_eq!(sync(&project, &site, &["--check"]).status.code(), Some(0));
 
     // Both sides change different fields and different paragraphs: everything merges.
     let id = pushed["id"].as_i64().unwrap();
@@ -489,7 +490,7 @@ fn syncs_files_and_records_both_ways_against_a_wordpress_site() {
     );
     assert_eq!(s, 200);
     let conflicted = sync(&project, &site, &[]);
-    assert_eq!(conflicted.status.code(), Some(0));
+    assert_eq!(conflicted.status.code(), Some(5));
     let report = data(&conflicted);
     assert_eq!(report["conflicts"].as_array().unwrap().len(), 1, "{report}");
     let conflict = read(&project, &format!(".sp/conflicts/{uid}.md"));
@@ -2579,11 +2580,11 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
             .output()
             .unwrap()
     };
-    let pr = |extra: &[&str]| -> serde_json::Value {
-        let out = pr_out(extra);
+    let pr = |code| -> serde_json::Value {
+        let out = pr_out(&[]);
         assert_eq!(
             out.status.code(),
-            Some(0),
+            Some(code),
             "{}\n{}",
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
@@ -2597,7 +2598,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     // request whose branch holds the site's record as a file. The checkout it ran from is untouched.
     let (s, made) = site.call("POST", "/notes", Some(serde_json::json!({"title": "From the site", "body": "<!-- wp:paragraph -->\n<p>Written in wp-admin.</p>\n<!-- /wp:paragraph -->"})));
     assert_eq!(s, 201, "{made}");
-    let opened = pr(&[]);
+    let opened = pr(0);
     assert_eq!(opened["pr"]["action"], "opened", "{opened}");
     assert_eq!(opened["pr"]["number"], 1);
     let branch = branch_of(&opened);
@@ -2628,7 +2629,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     // Nothing new on the site: no push, no new pull request, no edit.
     let first_head = git(&origin, &["rev-parse", &branch]).trim().to_string();
     let calls = github.lock().unwrap().calls.len();
-    let unchanged = pr(&[]);
+    let unchanged = pr(0);
     assert_eq!(unchanged["pr"]["action"], "unchanged", "{unchanged}");
     assert_eq!(git(&origin, &["rev-parse", &branch]).trim(), first_head);
     let gh_calls: Vec<String> = github.lock().unwrap().calls[calls..].to_vec();
@@ -2643,7 +2644,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
         Some(serde_json::json!({"title": "Renamed on the site"})),
     );
     assert_eq!(s, 200);
-    let updated = pr(&[]);
+    let updated = pr(0);
     assert_eq!(updated["pr"]["action"], "updated", "{updated}");
     assert_eq!(updated["pr"]["number"], 1);
     assert_eq!(branch_of(&updated), branch);
@@ -2680,7 +2681,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     );
     git(&clone, &["push", "-q", "origin", "main"]);
     github.lock().unwrap().pulls[0]["state"] = "closed".into();
-    let none = pr(&[]);
+    let none = pr(0);
     assert_eq!(none["pr"]["action"], "none", "{none}");
     assert_eq!(github.lock().unwrap().pulls.len(), 1);
 
@@ -2702,7 +2703,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     git(&origin, &["push", "-q", ".", &format!(":refs/heads/{}", deleted[0])]);
     let (s, _) = site.call("DELETE", &format!("/notes/{}", refused_edit["data"]["id"]), None);
     assert_eq!(s, 200);
-    assert_eq!(pr(&[])["pr"]["action"], "none");
+    assert_eq!(pr(0)["pr"]["action"], "none");
 
     // A file change merged in git goes to the site; only the sync base changes, and it goes to main.
     let hello = std::fs::read_to_string(clone.join("content/notes/hello.md")).unwrap();
@@ -2713,7 +2714,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     .unwrap();
     git_as_person(&clone, &["commit", "-q", "-am", "Edit hello"]);
     git(&clone, &["push", "-q", "origin", "main"]);
-    let pushed = pr(&[]);
+    let pushed = pr(0);
     assert_eq!(pushed["pr"]["action"], "base", "{pushed}");
     assert!(
         site.rows("notes")
@@ -2727,7 +2728,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
         "no pull request for bookkeeping alone"
     );
     git(&clone, &["pull", "-q", "--ff-only"]);
-    assert_eq!(pr(&[])["pr"]["action"], "none");
+    assert_eq!(pr(0)["pr"]["action"], "none");
 
     // The same field edited in git and on the site: a pull request with the conflict file and a
     // comment naming it; neither side is overwritten.
@@ -2746,7 +2747,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
         Some(serde_json::json!({"title": "Site title"})),
     );
     assert_eq!(s, 200);
-    let conflicted = pr(&[]);
+    let conflicted = pr(0);
     assert_eq!(conflicted["pr"]["action"], "opened", "{conflicted}");
     assert_eq!(conflicted["conflicts"].as_array().unwrap().len(), 1, "{conflicted}");
     let branch = branch_of(&conflicted);
@@ -2772,7 +2773,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     }
     // Run again: the same conflict, no second comment, nothing pushed.
     let comments = github.lock().unwrap().comments.len();
-    assert_eq!(pr(&[])["pr"]["action"], "unchanged");
+    assert_eq!(pr(0)["pr"]["action"], "unchanged");
     assert_eq!(github.lock().unwrap().comments.len(), comments);
     // Another site edit updates the pull request; the conflicts are the same, so still one comment.
     let (s, _) = site.call(
@@ -2781,7 +2782,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
         Some(serde_json::json!({"title": "Renamed again"})),
     );
     assert_eq!(s, 200);
-    assert_eq!(pr(&[])["pr"]["action"], "updated");
+    assert_eq!(pr(0)["pr"]["action"], "updated");
     assert_eq!(github.lock().unwrap().comments.len(), comments);
 
     // A description or comment that failed after the push is written by the next run, which pushes
@@ -2805,13 +2806,13 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
     // The failed run's description was never stored: plant a stale one, as GitHub would still show.
     github.lock().unwrap().pulls[1]["body"] = "stale".into();
     let calls = github.lock().unwrap().calls.len();
-    let retried = pr(&[]);
+    let retried = pr(0);
     assert_eq!(retried["pr"]["action"], "unchanged", "{retried}");
     let made: Vec<String> = github.lock().unwrap().calls[calls..].to_vec();
     assert!(made.iter().any(|c| c == "PATCH /repos/acme/site/pulls/2"), "{made:?}");
     assert_ne!(github.lock().unwrap().pulls[1]["body"], "stale");
     let n = github.lock().unwrap().comments.len();
-    assert_eq!(pr(&[])["pr"]["action"], "unchanged");
+    assert_eq!(pr(0)["pr"]["action"], "unchanged");
     assert_eq!(
         github.lock().unwrap().comments.len(),
         n,
@@ -2848,7 +2849,7 @@ fn sync_pr_opens_one_pull_request_with_the_sites_changes_and_keeps_it_up_to_date
         Some(serde_json::json!({"title": "Git title"})),
     );
     assert_eq!(s, 200);
-    let resolved = pr(&[]);
+    let resolved = pr(0);
     assert_eq!(resolved["pr"]["action"], "updated", "{resolved}");
     assert!(resolved["conflicts"].as_array().unwrap().is_empty(), "{resolved}");
     assert!(
@@ -3447,18 +3448,16 @@ fn adopt_records_only_agreed_bases_so_a_first_edit_syncs_instead_of_conflicting(
     assert_eq!(git(&project, &["rev-parse", "HEAD"]), head, "--adopt commits nothing");
     assert_eq!(sync(&project, &site, &["--adopt", "--check"]).status.code(), Some(3));
 
-    // The first edit to an adopted record syncs like any other.
+    // The first edit to the adopted record syncs while the unadopted record still conflicts.
     let a = read(&project, "content/notes/a.md").replace("title: A", "title: A edited");
     std::fs::write(project.join("content/notes/a.md"), a).unwrap();
     let out = sync(&project, &site, &["--only", "notes"]);
-    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stdout));
+    assert_eq!(out.status.code(), Some(5), "{}", String::from_utf8_lossy(&out.stdout));
     let report = data(&out);
+    let conflicts = report["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 1, "{report}");
     assert!(
-        report["conflicts"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|c| !c.to_string().contains(&uid("content/notes/a.md"))),
+        conflicts[0].as_str().unwrap().contains(&uid("content/notes/b.md")),
         "{report}"
     );
     assert!(site.rows("notes").iter().any(|r| r["title"] == "A edited"));

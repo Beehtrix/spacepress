@@ -52,11 +52,12 @@ compatibility: "Targets SpacePress 0.3 (WordPress 7.1+, PHP 8.2+). Requires the 
 
 ## Verification
 
-Run `spacepress check` and `spacepress sync --check` to confirm front matter validates against the schema and local files match the target site cleanly.
+Run `spacepress check` and `spacepress sync --check` to confirm front matter validates against the schema and local files match the target site cleanly. The sync check exits with code `2` if it finds pending changes or conflicts.
 
 ## Failure modes / debugging
 
-- **3-way conflict under `.sp/conflicts/<uid>.md`:** Inspect the conflict file, edit the canonical Markdown file to keep the desired version, and run `spacepress sync resolve <uid>` followed by `spacepress sync`.
+- If a local sync exits with code `5`, edit the conflict draft under `.sp/conflicts/<uid>.md` to keep the desired version. Run `spacepress sync resolve <uid>` followed by `spacepress sync`.
+- If `spacepress sync --pr` reports conflicts, read the conflict draft on the sync pull request branch. Make the record agree in WordPress and on the default branch, then rerun `spacepress sync --pr`.
 - **Deleted remote post conflicts with local edit:** If replacing a deleted doc with a new page, assign a fresh `uid` instead of reusing the deleted post's `uid`.
 - **`core/html can't be written as Markdown`:** Remove raw HTML comments or unsupported raw HTML blocks from the `.md` body.
 

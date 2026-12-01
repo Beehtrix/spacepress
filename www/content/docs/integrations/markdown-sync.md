@@ -34,3 +34,5 @@ A synced page can use the app's [block components](/docs/core/pages-and-islands#
 - Run `spacepress init --github` to scaffold GitHub Actions for automated content sync.
 - Configure `spacepress git-dispatch` so edits saved inside WordPress Admin trigger a repository dispatch event automatically.
 - Enable `seed: true` in `defineConfig()` to populate synced records when a fresh deployment activates the plugin without overwriting existing editorial changes.
+
+A successful sync exits with code `0`. A sync that completes with unresolved conflicts exits with code `5` and reports the conflict drafts under `.sp/conflicts/`. With `--pr`, it opens or updates the pull request with those drafts and exits with code `0`, so a scheduled workflow stays green; the pull request comment names the conflicts. `spacepress sync --check` exits with code `2` when it finds pending changes or conflicts, and `0` when the sides agree.

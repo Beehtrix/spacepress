@@ -444,7 +444,7 @@ test("spacepress sync against WordPress", async (t) => {
     assert.equal(titled.status, 200);
     writeFileSync(file, readFileSync(file, "utf8").replace(`title: CLI ${run}`, "title: Title from the file"));
     const conflicted = sync();
-    assert.equal(conflicted.status, 0, conflicted.stdout + conflicted.stderr);
+    assert.equal(conflicted.status, 5, conflicted.stdout + conflicted.stderr);
     assert.equal(JSON.parse(conflicted.stdout).data.conflicts.length, 1);
     const conflict = readFileSync(join(project, `.sp/conflicts/${created.uid}.md`), "utf8");
     assert.match(conflict, /# Fields: \/fields\/title\n[\s\S]*<<<<<<< files\n[\s\S]*title: Title from the file[\s\S]*\|\|\|\|\|\|\| base\n[\s\S]*=======\n[\s\S]*title: Title from WordPress[\s\S]*>>>>>>> wordpress\n/);

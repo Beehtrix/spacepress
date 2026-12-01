@@ -17,7 +17,9 @@
 //! `--pr` runs on a fresh worktree of the default branch and opens or updates one pull request with
 //! the result (see `sync::pr`); it needs `GITHUB_TOKEN`.
 //!
-//! Exit codes: 0 ok, 1 failed, 2 changes pending or conflicts (`--check`), 3 usage, 4 auth.
+//! Exit status is 0 for success, 1 for sync errors, 2 for pending changes or conflicts under
+//! `--check`, 3 for usage or setup errors, 4 for authentication failures, and 5 for unresolved
+//! conflicts after applying a local sync (`--pr` reports them in its pull request and exits 0).
 
 use crate::sync::apply::{self, Options};
 use crate::sync::client::{Client, Credential};
@@ -269,6 +271,8 @@ pub fn run(args: &[String]) -> ExitCode {
         {
             2
         }
+        // `--pr` delivers conflicts as drafts in its pull request, so a scheduled run stays green.
+        (_, false) if !flags.pr && !report.conflicts.is_empty() => 5,
         _ => 0,
     };
     if flags.json {
