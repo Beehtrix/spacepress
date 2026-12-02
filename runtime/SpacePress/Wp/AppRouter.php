@@ -894,8 +894,14 @@ final class AppRouter {
 			}
 			$this->notFound( ( $missingItem || null !== ( $route['kind'] ?? null ) ) && null === $moved && $this->shareable_item_miss( $route, $params, $viewer, $uri ) ); // phpcs:ignore WordPress.NamingConventions.ValidVariableName.VariableNotSnakeCase -- Preserve the existing PHP variable name.
 		} catch ( \SpacePress\HttpError $error ) {
-			// A read the visitor may not make (a guarded query) is not found for them.
+			// A read the visitor may not make (a guarded query or a restricted global in a
+			// layout) is not found for them. When we are already rendering not-found, do not
+			// call notFound() again: that re-enters this catch via the same layout read and
+			// recurses until PHP memory is exhausted (Access::deny at each frame).
 			if ( 401 === $error->status || 403 === $error->status || 404 === $error->status ) {
+				if ( 404 === $status ) {
+					$this->document( 404, array( 'title' => __( 'Page not found' ) ), '<h1>' . esc_html__( 'Page not found' ) . '</h1>' );
+				}
 				$this->notFound();
 			}
 			$this->failed( $route, $error, $viewer );

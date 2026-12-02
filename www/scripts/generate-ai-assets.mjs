@@ -327,6 +327,7 @@ export async function generateAiAssets() {
     "- Declare explicit `access` rules on every `collection()`, `table()`, `global()`, `query()`, and `mutation()`, and export `access` or `signature` for HTTP handlers in `route.ts`.",
     "- For user-owned rows, return a row filter (`({ user }) => (user ? { ownerId: user.id } : false)`) rather than only checking truthiness; never trust a client-supplied `userId` in a mutation.",
     "- Attach field-level `.access({ read: \"admin\" })` to sensitive columns so REST, pages, and generated clients strip them automatically.",
+    "- `db.<global>.get()` in pages, layouts, and other compiled server code is trusted: it bypasses the global's read rule so a public layout can still read site settings. The HTTP API (`GET /globals/<name>`) still enforces `access.read`. Prefer `read: \"anyone\"` when clients also fetch the global; keep `update` restricted as needed.",
     "- Use `query()` for reads (its Ability is marked read-only, and the build refuses writes in it) and `mutation()` for writes; mark mutations that delete or overwrite with `destructive: true` so agents confirm first (`agents: false` hides a function from REST discovery and MCP). `action()` and `jobs.<name>` are gone: queue a job with `myJob.enqueue(...)`.",
     "",
     "## Verification workflow",

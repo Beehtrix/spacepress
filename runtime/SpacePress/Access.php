@@ -132,6 +132,11 @@ final class Access {
 		return ! isset( $rule['fn'] );
 	}
 
+	/**
+	 * Refusal for a boolean access check. Page rendering maps 401/403 into notFound(); that path
+	 * must not re-enter the same restricted read (AppRouter breaks that loop; compiled
+	 * `db.<global>.get()` is trusted so layout site reads never throw here — #683).
+	 */
 	public static function deny( ?array $user, string $what = 'this' ): HttpError {
 		return null === $user
 			? new HttpError( 401, 'unauthenticated', "Sign in to do $what" )

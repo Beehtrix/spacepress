@@ -12653,7 +12653,6 @@ impl<'a, 'p> Compiler<'a, 'p> {
         }
     }
 
-    /// `db.globals.<key>.get()` / `.update(patch)`: trusted, like `db.query`.
     fn file_bucket_call(&mut self, bucket: &str, m: &str, args: &[ArrEl], span: Span, m_span: Span) -> Result<Out> {
         const METHODS: [&str; 3] = ["get", "readText", "readBase64"];
         if !METHODS.contains(&m) {
@@ -12732,6 +12731,9 @@ impl<'a, 'p> Compiler<'a, 'p> {
         Ok(Out::atom(php, Ty::Promise(Box::new(ty))))
     }
 
+    /// `db.<global>.get()` is always trusted (like `db.query` / access-rule reads): a page layout
+    /// that reads site settings must not re-enter visitor access checks. `.update(patch)` stays
+    /// visitor-scoped unless the handle is `db.system` / an access-rule system db.
     fn db_global_call(&mut self, name: &str, cap: types::DbCap, m: &str, args: &[ArrEl], m_span: Span) -> Result<Out> {
         if m == "update" && (!cap.allows_write() || !self.fx().db_mode.allows_write()) {
             let msg = if !self.fx().db_mode.allows_write() {
@@ -12761,7 +12763,13 @@ impl<'a, 'p> Compiler<'a, 'p> {
         } else {
             self.route_opaque(format!("db.{name}.{m}"));
         }
-        let trusted = if cap.is_system() { "true" } else { "false" };
+        // Gets always bypass the bound visitor (#683): a restricted global in a public layout must
+        // not throw into notFound() and recurse. Updates still honor system vs visitor caps.
+        let trusted = if m == "get" || cap.is_system() {
+            "true"
+        } else {
+            "false"
+        };
         // Typed like collection rows: `json<T>()` fields read and write as T.
         let row = types::columns_row(&self.schema.globals[name].fields, &types::json_ty);
         let php = match (m, args) {

@@ -8,7 +8,7 @@ publishedAt: 2026-11-21T09:05:00.000Z
 ---
 ## Visitor-scoped vs trusted database APIs
 
-Pages, layouts and metadata receive a read-only `db` in their props. Queries and mutations receive `db` in their first handler argument. These handles apply the current visitor's access rules, draft visibility, and field masks.
+Pages, layouts and metadata receive a read-only `db` in their props. Queries and mutations receive `db` in their first handler argument. These handles apply the current visitor's access rules, draft visibility, and field masks. One exception: `db.<global>.get()` is trusted (like an access-rule system read), so a public layout can read site settings even when that global's `access.read` is restricted. The HTTP API still enforces the global's read rule.
 
 ```ts
 import { query } from "spacepress";

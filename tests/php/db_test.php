@@ -3626,7 +3626,14 @@ eq(
 	\SpacePress\Wp\Scf::register( $guarded );
 	$desk = new \SpacePress\Db( \SpacePress\Wp\CompositeStore::create( $guarded, $wp->connection() ), $guarded, \SpacePress\db()->media() );
 	eq( 'a trusted compiled global read sees an editor-only global', $desk->current( static fn () => \SpacePress\Seam::globalGet( 'desk' )->p['note'] ), 'shh' );
-	problem( 'a visitor-bound compiled global read is refused', static fn () => $desk->current( static fn () => \SpacePress\Seam::asViewer( new \SpacePress\Viewer( null ), static fn () => \SpacePress\Seam::globalGet( 'desk' ) ) ), 401, 'unauthenticated' );
+	// Compiled `db.<global>.get()` always passes trusted=true (#683): a bound visitor must not
+	// refuse a layout's site-settings read. An explicit untrusted get still applies the visitor.
+	eq(
+		'a trusted global get bypasses a bound anonymous visitor',
+		$desk->current( static fn () => \SpacePress\Seam::asViewer( new \SpacePress\Viewer( null ), static fn () => \SpacePress\Seam::globalGet( 'desk', true )->p['note'] ) ),
+		'shh'
+	);
+	problem( 'an untrusted visitor-bound global read is refused', static fn () => $desk->current( static fn () => \SpacePress\Seam::asViewer( new \SpacePress\Viewer( null ), static fn () => \SpacePress\Seam::globalGet( 'desk' ) ) ), 401, 'unauthenticated' );
 } )();
 
 // ================================================================ JSON identity at query boundaries
